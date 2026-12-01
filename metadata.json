@@ -1,0 +1,5 @@
+{
+  "name": "gbajs2",
+  "description": "Pure JavaScript Game Boy Advance emulator using HTML5 Canvas and Web Audio",
+  "requestFramePermissions": []
+}

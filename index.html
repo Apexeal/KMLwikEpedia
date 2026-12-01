@@ -1,0 +1,1966 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>How the Game Boy Advance works — Wikepedia</title>
+        <meta name="description" content="Encyclopedia article on how the Game Boy Advance hardware works, including its ARM7TDMI processor, PPU rendering pipeline, audio synthesis, and software emulation architecture.">
+        <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23ffffff' stroke='%23202122' stroke-width='2'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='18' font-weight='700' fill='%23202122'%3EW%3C/text%3E%3C/svg%3E">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+        <style>
+            :root {
+                --bg-canvas: #ffffff;
+                --bg-surface: #f8f9fa;
+                --bg-surface-alt: #f1f3f5;
+                --border-hairline: #eaecf0;
+                --border-strong: #a2a9b1;
+                --text-primary: #202122;
+                --text-secondary: #54595d;
+                --link-blue: #3366cc;
+                --link-hover: #2a4b8d;
+                --accent-soft: #eaf3ff;
+                --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+                --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+            }
+
+            *, *::before, *::after {
+                box-sizing: border-box;
+            }
+
+            html {
+                scroll-behavior: smooth;
+                height: 100%;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                html {
+                    scroll-behavior: auto;
+                }
+            }
+
+            body {
+                margin: 0;
+                min-height: 100%;
+                background-color: var(--bg-canvas);
+                color: var(--text-primary);
+                font-family: var(--font-sans);
+                font-size: 16px;
+                line-height: 1.65;
+                -webkit-font-smoothing: antialiased;
+            }
+
+            /* Top Bar Contract: 3 zones, single row */
+            .wiki-topbar {
+                position: sticky;
+                top: 0;
+                z-index: 40;
+                background-color: rgba(255, 255, 255, 0.97);
+                border-bottom: 1px solid var(--border-hairline);
+                backdrop-filter: blur(6px);
+            }
+
+            .wiki-topbar-inner {
+                max-width: 1440px;
+                margin: 0 auto;
+                padding: 12px 24px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 32px;
+            }
+
+            .wiki-brand {
+                display: inline-flex;
+                align-items: center;
+                gap: 10px;
+                text-decoration: none;
+                color: var(--text-primary);
+                font-family: var(--font-serif);
+                font-size: 22px;
+                font-weight: 700;
+                letter-spacing: -0.01em;
+                white-space: nowrap;
+                flex-shrink: 0;
+            }
+
+            .wiki-brand-globe {
+                width: 28px;
+                height: 28px;
+                flex-shrink: 0;
+                color: var(--text-primary);
+            }
+
+            .wiki-topnav {
+                display: flex;
+                align-items: center;
+                gap: 24px;
+                overflow-x: auto;
+            }
+
+            .wiki-topnav a {
+                color: var(--text-secondary);
+                text-decoration: none;
+                font-size: 14px;
+                font-weight: 500;
+                white-space: nowrap;
+                flex-shrink: 0;
+                padding: 4px 0;
+                border-bottom: 2px solid transparent;
+                transition: color 0.15s ease, border-color 0.15s ease;
+            }
+
+            .wiki-topnav a:hover,
+            .wiki-topnav a:focus-visible {
+                color: var(--link-blue);
+                border-bottom-color: var(--link-blue);
+                outline: none;
+            }
+
+            .wiki-top-action {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                padding: 8px 16px;
+                background-color: var(--link-blue);
+                color: #ffffff;
+                border: 1px solid var(--link-blue);
+                border-radius: 4px;
+                font-family: var(--font-sans);
+                font-size: 14px;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
+                flex-shrink: 0;
+                text-decoration: none;
+                transition: background-color 0.15s ease, border-color 0.15s ease;
+            }
+
+            .wiki-top-action:hover,
+            .wiki-top-action:focus-visible {
+                background-color: var(--link-hover);
+                border-color: var(--link-hover);
+                outline: 2px solid var(--link-blue);
+                outline-offset: 2px;
+            }
+
+            /* Wikipedia Shell Layout */
+            .wiki-shell {
+                max-width: 1440px;
+                margin: 0 auto;
+                padding: 24px 24px 64px 24px;
+                display: grid;
+                grid-template-columns: 220px minmax(0, 1fr);
+                gap: 40px;
+                align-items: start;
+            }
+
+            /* Left Table of Contents */
+            .wiki-toc {
+                position: sticky;
+                top: 76px;
+                padding: 16px;
+                background-color: var(--bg-surface);
+                border: 1px solid var(--border-hairline);
+                border-radius: 4px;
+                font-size: 13px;
+            }
+
+            .wiki-toc-title {
+                margin: 0 0 12px 0;
+                padding-bottom: 8px;
+                border-bottom: 1px solid var(--border-hairline);
+                font-family: var(--font-sans);
+                font-size: 13px;
+                font-weight: 700;
+                color: var(--text-primary);
+            }
+
+            .wiki-toc ol {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .wiki-toc a {
+                display: block;
+                padding: 4px 6px;
+                border-radius: 3px;
+                color: var(--link-blue);
+                text-decoration: none;
+                line-height: 1.35;
+                transition: background-color 0.15s ease, color 0.15s ease;
+            }
+
+            .wiki-toc a:hover,
+            .wiki-toc a:focus-visible {
+                background-color: var(--accent-soft);
+                color: var(--link-hover);
+                text-decoration: underline;
+                outline: none;
+            }
+
+            .wiki-toc a.active {
+                font-weight: 600;
+                color: var(--text-primary);
+                background-color: var(--border-hairline);
+            }
+
+            /* Article Main Area */
+            .wiki-article {
+                min-width: 0;
+            }
+
+            .wiki-page-tabs {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+                border-bottom: 1px solid var(--border-strong);
+                margin-bottom: 12px;
+                padding-bottom: 0;
+            }
+
+            .wiki-tab-group {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+            }
+
+            .wiki-tab {
+                padding: 8px 14px;
+                font-size: 13px;
+                font-weight: 500;
+                color: var(--link-blue);
+                background: transparent;
+                border: 1px solid transparent;
+                border-bottom: none;
+                cursor: pointer;
+                white-space: nowrap;
+                flex-shrink: 0;
+                margin-bottom: -1px;
+                font-family: var(--font-sans);
+            }
+
+            .wiki-tab:hover {
+                text-decoration: underline;
+            }
+
+            .wiki-tab.active {
+                color: var(--text-primary);
+                font-weight: 600;
+                background-color: var(--bg-canvas);
+                border-color: var(--border-strong);
+                border-bottom: 1px solid var(--bg-canvas);
+                border-radius: 3px 3px 0 0;
+            }
+
+            .wiki-h1 {
+                margin: 0 0 6px 0;
+                font-family: var(--font-serif);
+                font-size: clamp(2rem, 3.2vw, 2.5rem);
+                font-weight: 400;
+                line-height: 1.2;
+                color: var(--text-primary);
+                text-wrap: balance;
+                border-bottom: 1px solid var(--border-strong);
+                padding-bottom: 8px;
+            }
+
+            .wiki-subtitle {
+                margin: 0 0 20px 0;
+                font-size: 13px;
+                color: var(--text-secondary);
+            }
+
+            .wiki-hatnote {
+                margin: 0 0 20px 0;
+                padding: 10px 14px;
+                background-color: var(--bg-surface);
+                border: 1px solid var(--border-hairline);
+                border-radius: 3px;
+                font-size: 14px;
+                color: var(--text-secondary);
+                font-style: italic;
+            }
+
+            /* Two-column article flow with right Infobox */
+            .wiki-content-grid {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 330px;
+                gap: 32px;
+                align-items: start;
+            }
+
+            .wiki-prose {
+                min-width: 0;
+                max-width: 74ch;
+            }
+
+            .wiki-prose p {
+                margin: 0 0 16px 0;
+                color: var(--text-primary);
+                font-size: 15.5px;
+                line-height: 1.72;
+            }
+
+            .wiki-prose h2 {
+                margin: 34px 0 12px 0;
+                padding-bottom: 6px;
+                border-bottom: 1px solid var(--border-strong);
+                font-family: var(--font-serif);
+                font-size: 24px;
+                font-weight: 500;
+                line-height: 1.3;
+                color: var(--text-primary);
+                text-wrap: balance;
+                scroll-margin-top: 76px;
+            }
+
+            .wiki-prose h3 {
+                margin: 22px 0 8px 0;
+                font-family: var(--font-sans);
+                font-size: 17px;
+                font-weight: 700;
+                color: var(--text-primary);
+            }
+
+            .wiki-prose ul,
+            .wiki-prose ol {
+                margin: 0 0 16px 0;
+                padding-left: 24px;
+                font-size: 15.5px;
+                line-height: 1.68;
+            }
+
+            .wiki-prose li {
+                margin-bottom: 6px;
+            }
+
+            /* Cloaked trigger word: looks identical to surrounding text */
+            .emu-cloak {
+                color: inherit;
+                text-decoration: none;
+                font-weight: inherit;
+                font-style: inherit;
+                background: transparent;
+                cursor: inherit;
+            }
+
+            .wiki-ref-link {
+                color: var(--link-blue);
+                text-decoration: none;
+                font-size: 0.78em;
+                vertical-align: super;
+                padding: 0 1px;
+            }
+
+            .wiki-ref-link:hover {
+                text-decoration: underline;
+            }
+
+            /* Wikipedia Infobox */
+            .wiki-infobox {
+                background-color: var(--bg-surface);
+                border: 1px solid var(--border-strong);
+                border-radius: 3px;
+                padding: 12px;
+                font-size: 13px;
+                line-height: 1.45;
+            }
+
+            .wiki-infobox-title {
+                margin: 0 0 10px 0;
+                padding: 6px 8px;
+                background-color: #dce4f0;
+                color: var(--text-primary);
+                font-family: var(--font-sans);
+                font-size: 15px;
+                font-weight: 700;
+                text-align: center;
+                border-radius: 2px;
+            }
+
+            .wiki-figure-frame {
+                position: relative;
+                background-color: #ffffff;
+                border: 1px solid var(--border-hairline);
+                border-radius: 2px;
+                overflow: hidden;
+            }
+
+            .wiki-figure-frame img {
+                display: block;
+                width: 100%;
+                height: auto;
+                object-fit: cover;
+            }
+
+            .wiki-figure-fallback {
+                display: none;
+                padding: 28px 16px;
+                text-align: center;
+                background: linear-gradient(135deg, #f1f3f5 0%, #e9ecef 100%);
+                color: var(--text-secondary);
+                font-size: 13px;
+            }
+
+            .wiki-figure-caption {
+                margin: 8px 0 12px 0;
+                font-size: 12.5px;
+                color: var(--text-secondary);
+                text-align: center;
+                line-height: 1.4;
+            }
+
+            .wiki-infobox-dl {
+                margin: 0;
+                display: grid;
+                grid-template-columns: 112px minmax(0, 1fr);
+                border-top: 1px solid var(--border-hairline);
+                font-variant-numeric: tabular-nums;
+            }
+
+            .wiki-infobox-dl dt {
+                padding: 7px 8px 7px 4px;
+                font-weight: 600;
+                color: var(--text-primary);
+                border-bottom: 1px solid var(--border-hairline);
+            }
+
+            .wiki-infobox-dl dd {
+                margin: 0;
+                padding: 7px 4px 7px 8px;
+                color: var(--text-primary);
+                border-bottom: 1px solid var(--border-hairline);
+            }
+
+            /* Inline Figure */
+            .wiki-inline-figure {
+                margin: 20px 0 24px 0;
+                padding: 10px;
+                background-color: var(--bg-surface);
+                border: 1px solid var(--border-strong);
+                border-radius: 3px;
+            }
+
+            .wiki-inline-figure figcaption {
+                margin-top: 8px;
+                font-size: 13px;
+                color: var(--text-secondary);
+                line-height: 1.45;
+            }
+
+            /* Interactive Memory Map & PPU Mode Explorer */
+            .wiki-interactive-box {
+                margin: 20px 0 24px 0;
+                padding: 16px;
+                background-color: var(--bg-surface);
+                border: 1px solid var(--border-strong);
+                border-radius: 4px;
+            }
+
+            .wiki-interactive-header {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                margin-bottom: 12px;
+            }
+
+            .wiki-interactive-title {
+                margin: 0;
+                font-size: 15px;
+                font-weight: 700;
+                color: var(--text-primary);
+            }
+
+            .wiki-segmented {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px;
+                background-color: var(--border-hairline);
+                padding: 4px;
+                border-radius: 4px;
+            }
+
+            .wiki-seg-btn {
+                padding: 6px 12px;
+                border: none;
+                border-radius: 3px;
+                background: transparent;
+                color: var(--text-secondary);
+                font-family: var(--font-sans);
+                font-size: 12.5px;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
+                flex-shrink: 0;
+                transition: background-color 0.15s ease, color 0.15s ease;
+            }
+
+            .wiki-seg-btn:hover {
+                color: var(--text-primary);
+            }
+
+            .wiki-seg-btn.active {
+                background-color: #ffffff;
+                color: var(--link-blue);
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+            }
+
+            .wiki-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 13.5px;
+                background-color: #ffffff;
+                border: 1px solid var(--border-strong);
+                font-variant-numeric: tabular-nums;
+            }
+
+            .wiki-table th,
+            .wiki-table td {
+                padding: 8px 10px;
+                text-align: left;
+                border: 1px solid var(--border-hairline);
+                vertical-align: top;
+            }
+
+            .wiki-table th {
+                background-color: var(--bg-surface-alt);
+                font-weight: 700;
+                color: var(--text-primary);
+            }
+
+            .wiki-table tr.selected-row {
+                background-color: var(--accent-soft);
+            }
+
+            .wiki-mono {
+                font-family: var(--font-mono);
+                font-size: 12.5px;
+                font-variant-numeric: tabular-nums;
+            }
+
+            .wiki-detail-strip {
+                margin-top: 12px;
+                padding: 12px;
+                background-color: #ffffff;
+                border: 1px solid var(--border-hairline);
+                border-radius: 3px;
+                font-size: 13.5px;
+                line-height: 1.55;
+                color: var(--text-primary);
+            }
+
+            /* Emulation Callout Box */
+            .wiki-emulator-box {
+                margin: 22px 0;
+                padding: 18px;
+                background-color: var(--bg-surface);
+                border: 1px solid var(--border-strong);
+                border-radius: 4px;
+            }
+
+            .wiki-emulator-box p:last-child {
+                margin-bottom: 0;
+            }
+
+            .wiki-references {
+                font-size: 13.5px;
+                color: var(--text-secondary);
+                line-height: 1.6;
+                padding-left: 20px;
+            }
+
+            .wiki-footer {
+                max-width: 1440px;
+                margin: 0 auto;
+                padding: 20px 24px 36px 24px;
+                border-top: 1px solid var(--border-hairline);
+                font-size: 12.5px;
+                color: var(--text-secondary);
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                gap: 12px;
+            }
+
+            @media (max-width: 1100px) {
+                .wiki-content-grid {
+                    grid-template-columns: 1fr;
+                }
+                .wiki-infobox {
+                    order: -1;
+                    max-width: 420px;
+                }
+            }
+
+            @media (max-width: 860px) {
+                .wiki-shell {
+                    grid-template-columns: 1fr;
+                    gap: 20px;
+                }
+                .wiki-toc {
+                    position: static;
+                }
+                .wiki-topnav {
+                    display: none;
+                }
+            }
+
+            /* Emulator Workspace View (hidden until user clicks "emulator" or "Open Emulator") */
+            #emulatorView {
+                display: none;
+                min-height: 100vh;
+                background-color: #0e1014;
+                color: #f3f4f6;
+                font-family: var(--font-sans);
+                flex-direction: column;
+                align-items: center;
+                padding: 0 0 36px 0;
+            }
+
+            #emulatorView.active {
+                display: flex;
+            }
+
+            #emulatorTopBar {
+                width: 100%;
+                background-color: #161920;
+                border-bottom: 1px solid #2a2f3a;
+                padding: 12px 24px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+            }
+
+            .emu-studio-mark {
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                color: #9ca3af;
+                font-size: 12.5px;
+                font-weight: 500;
+                white-space: nowrap;
+                flex-shrink: 0;
+            }
+
+            .emu-studio-logo {
+                width: 22px;
+                height: 22px;
+                object-fit: contain;
+                display: block;
+                flex-shrink: 0;
+            }
+
+            #emulatorFooter {
+                margin-top: auto;
+                padding: 28px 16px 0 16px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                font-size: 12.5px;
+                color: #9ca3af;
+                text-align: center;
+            }
+
+            .emu-footer-logo {
+                width: 18px;
+                height: 18px;
+                object-fit: contain;
+                display: block;
+                flex-shrink: 0;
+                opacity: 0.9;
+            }
+
+            #apexealSplash {
+                position: fixed;
+                inset: 0;
+                z-index: 100;
+                background: radial-gradient(circle at 50% 42%, #18202c 0%, #0e1014 72%);
+                display: none;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                padding: 24px;
+                opacity: 1;
+                transition: opacity 0.35s ease;
+                cursor: pointer;
+            }
+
+            #apexealSplash.fade-out {
+                opacity: 0;
+                pointer-events: none;
+            }
+
+            .apexeal-splash-logo {
+                width: 112px;
+                height: 112px;
+                object-fit: contain;
+                display: block;
+                margin-bottom: 18px;
+            }
+
+            .apexeal-splash-title {
+                margin: 0 0 6px 0;
+                font-family: var(--font-sans);
+                font-size: 26px;
+                font-weight: 700;
+                letter-spacing: 0.28em;
+                text-indent: 0.28em;
+                color: #f8fafc;
+            }
+
+            .apexeal-splash-tagline {
+                margin: 0;
+                font-family: var(--font-sans);
+                font-size: 13px;
+                font-weight: 500;
+                letter-spacing: 0.14em;
+                color: #94a3b8;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                #apexealSplash {
+                    transition: none;
+                }
+            }
+
+            .emu-back-btn {
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 14px;
+                background-color: #232834;
+                color: #e5e7eb;
+                border: 1px solid #384052;
+                border-radius: 4px;
+                font-family: var(--font-sans);
+                font-size: 13.5px;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
+                flex-shrink: 0;
+                transition: background-color 0.15s ease, border-color 0.15s ease;
+            }
+
+            .emu-back-btn:hover {
+                background-color: #2f3646;
+                border-color: #1aafff;
+            }
+
+            .emu-brand-title {
+                font-family: var(--font-serif);
+                font-size: 18px;
+                font-weight: 600;
+                color: #ffffff;
+                white-space: nowrap;
+            }
+
+            #top {
+                margin: 24px 16px 12px 16px;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                width: 100%;
+                max-width: 680px;
+                padding: 0 16px;
+            }
+
+            #top h1 {
+                margin: 0 0 12px 0;
+                font-family: var(--font-serif);
+                font-size: 28px;
+                font-weight: 600;
+                color: #ffffff;
+            }
+
+            .logo {
+                width: 96px;
+                height: 96px;
+                object-fit: contain;
+                margin-bottom: 12px;
+            }
+
+            #navTabs {
+                display: flex;
+                gap: 8px;
+                width: 100%;
+                margin: 12px 0 8px 0;
+            }
+
+            .navTab {
+                flex: 1;
+                padding: 10px 14px;
+                background-color: #1c2029;
+                border: 1px solid #323846;
+                border-radius: 6px;
+                color: #9ca3af;
+                cursor: pointer;
+                text-align: center;
+                font-size: 14px;
+                font-family: var(--font-sans);
+                font-weight: 600;
+                transition: 0.15s;
+                white-space: nowrap;
+            }
+
+            .navTab:hover {
+                background-color: #252a36;
+                color: #ffffff;
+                border-color: #4b5563;
+            }
+
+            .navTab.active {
+                background-color: #232b3a;
+                color: #ffffff;
+                border-color: #1aafff;
+            }
+
+            #library, #box, #advanced {
+                width: calc(100% - 32px);
+                max-width: 648px;
+                background-color: #161920;
+                border-radius: 6px;
+                border: 1px solid #2e3442;
+                padding: 16px;
+                margin: 8px 16px;
+                color: #d1d5db;
+            }
+
+            #libraryTitle {
+                font-size: 16px;
+                color: #f3f4f6;
+                font-weight: 600;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 10px;
+            }
+
+            #librarySearch {
+                width: 100%;
+                padding: 9px 12px;
+                background-color: #0e1014;
+                border: 1px solid #323846;
+                border-radius: 4px;
+                color: #f3f4f6;
+                font-family: var(--font-sans);
+                font-size: 14px;
+                margin-bottom: 10px;
+            }
+
+            #librarySearch:focus {
+                outline: none;
+                border-color: #1aafff;
+            }
+
+            #libraryList {
+                max-height: 240px;
+                overflow-y: auto;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            .libraryItem {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 10px 12px;
+                background-color: #1c2029;
+                border: 1px solid #2e3442;
+                border-radius: 4px;
+                transition: 0.15s;
+            }
+
+            .libraryItem:hover {
+                border-color: #1aafff;
+            }
+
+            .libraryItemText {
+                display: flex;
+                flex-direction: column;
+                text-align: left;
+                overflow: hidden;
+                margin-right: 12px;
+            }
+
+            .libraryItemName {
+                color: #ffffff;
+                font-size: 14px;
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
+            .libraryItemSystem {
+                color: #9ca3af;
+                font-size: 12px;
+            }
+
+            .libraryPlayBtn {
+                padding: 6px 14px;
+                font-size: 13px;
+                background-color: #1aafff;
+                color: #08121e;
+                border: none;
+                border-radius: 4px;
+                cursor: pointer;
+                font-weight: 700;
+                white-space: nowrap;
+                flex-shrink: 0;
+            }
+
+            .libraryPlayBtn:hover {
+                background-color: #38bdf8;
+            }
+
+            .libraryEmpty {
+                color: #9ca3af;
+                font-size: 13.5px;
+                text-align: center;
+                padding: 18px 0;
+            }
+
+            #box {
+                height: 220px;
+                position: relative;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                flex-direction: column;
+                text-align: center;
+                border-style: dashed;
+                border-width: 2px;
+                border-color: #3b4254;
+                font-weight: 600;
+                font-size: 16px;
+                color: #d1d5db;
+                transition: border-color 0.15s ease, color 0.15s ease;
+            }
+
+            #box:hover, #box[drag] {
+                border-color: #1aafff;
+                color: #ffffff;
+            }
+
+            #input {
+                cursor: pointer;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                height: 100%;
+                opacity: 0;
+            }
+
+            #advancedOptionsBox {
+                margin-top: 12px;
+                font-size: 14px;
+                margin-left: 16px;
+            }
+
+            .advancedOptionsBoxRow {
+                margin-top: 10px;
+            }
+
+            #display {
+                width: 100%;
+                height: 100vh;
+            }
+
+            #emulatorView select,
+            #emulatorView .emu-core-btn {
+                padding: 8px 12px;
+                margin: 6px;
+                font-family: var(--font-sans);
+                font-weight: 600;
+                font-size: 14px;
+                background-color: #232834;
+                color: #f3f4f6;
+                border-radius: 4px;
+                border: 1px solid #384052;
+                cursor: pointer;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="wikiView">
+            <header class="wiki-topbar">
+                <div class="wiki-topbar-inner">
+                    <a href="#top-article" class="wiki-brand">
+                        <svg class="wiki-brand-globe" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                            <circle cx="16" cy="16" r="13" stroke="currentColor" stroke-width="1.6"/>
+                            <ellipse cx="16" cy="16" rx="6.5" ry="13" stroke="currentColor" stroke-width="1.3"/>
+                            <path d="M4 12h24M4 20h24M16 3v26" stroke="currentColor" stroke-width="1.2"/>
+                        </svg>
+                        <span>Wikepedia</span>
+                    </a>
+
+                    <nav class="wiki-topnav" aria-label="Article sections">
+                        <a href="#overview">Overview</a>
+                        <a href="#processor-memory">Processor &amp; Memory</a>
+                        <a href="#graphics-ppu">Graphics</a>
+                        <a href="#audio">Audio</a>
+                        <a href="#how-emulators-work">How Emulators Work</a>
+                    </nav>
+
+                    <button type="button" class="wiki-top-action" id="printArticleBtn">Print article</button>
+                </div>
+            </header>
+
+            <div class="wiki-shell" id="top-article">
+                <aside class="wiki-toc" aria-label="Contents">
+                    <h2 class="wiki-toc-title">Contents</h2>
+                    <ol>
+                        <li><a href="#overview" class="active">1 Overview</a></li>
+                        <li><a href="#processor-memory">2 Processor and memory</a></li>
+                        <li><a href="#graphics-ppu">3 Picture Processing Unit</a></li>
+                        <li><a href="#audio">4 Audio hardware</a></li>
+                        <li><a href="#game-pak">5 Game Pak &amp; storage</a></li>
+                        <li><a href="#how-emulators-work">6 How emulators work</a></li>
+                        <li><a href="#references">7 References</a></li>
+                    </ol>
+                </aside>
+
+                <main class="wiki-article">
+                    <div class="wiki-page-tabs">
+                        <div class="wiki-tab-group">
+                            <button type="button" class="wiki-tab active" id="wikiTabArticle">Article</button>
+                            <a href="#references" class="wiki-tab" style="text-decoration: none;">References</a>
+                        </div>
+                        <span style="font-size: 12.5px; color: var(--text-secondary);">Hardware Encyclopedia · 32-bit Handheld</span>
+                    </div>
+
+                    <h1 class="wiki-h1">How the Game Boy Advance works</h1>
+                    <p class="wiki-subtitle">From Wikepedia, the free encyclopedia</p>
+
+                    <p class="wiki-hatnote">
+                        This article explains the internal hardware architecture of the Nintendo Game Boy Advance (2001) and how a software
+                        <span class="emu-cloak" data-open-emulator="true">emulator</span>
+                        recreates its processor, graphics, and timing in software.
+                    </p>
+
+                    <div class="wiki-content-grid">
+                        <div class="wiki-prose">
+                            <section id="overview">
+                                <p>
+                                    The <strong>Game Boy Advance</strong> (commonly abbreviated as <strong>GBA</strong>) is a 32-bit handheld video game console developed and manufactured by Nintendo. Released in 2001 as the successor to the Game Boy Color, its hardware was engineered around a custom system-on-a-chip (SoC) that pairs a 16.78 MHz 32-bit ARM7TDMI microprocessor with an 8-bit Sharp LR35902 co-processor for backward compatibility with original Game Boy and Game Boy Color cartridges.<a href="#ref-1" class="wiki-ref-link">[1]</a>
+                                </p>
+                                <p>
+                                    Unlike modern programmable shader GPUs, the Game Boy Advance renders frames using a dedicated, scanline-driven 2D graphics engine known as the <strong>Picture Processing Unit (PPU)</strong>. Games control sprites, scrolling tilemaps, affine rotation matrices, and hardware audio channels by writing directly to memory-mapped I/O registers rather than calling an operating system or graphics driver.<a href="#ref-2" class="wiki-ref-link">[2]</a>
+                                </p>
+                            </section>
+
+                            <section id="processor-memory">
+                                <h2>Processor and memory architecture</h2>
+                                <p>
+                                    At the center of the mainboard sits Nintendo's custom <code>AGB-CPU</code> package. It executes the <strong>ARMv4T</strong> architecture in two distinct instruction states: standard 32-bit <strong>ARM</strong> instructions for maximum mathematical throughput, and compressed 16-bit <strong>Thumb</strong> instructions for compact code density. Because most external buses on the console are 16 bits wide, fetching 32-bit ARM instructions from cartridge ROM takes two bus cycles, whereas Thumb instructions fetch in a single 16-bit access.<a href="#ref-1" class="wiki-ref-link">[1]</a>
+                                </p>
+
+                                <figure class="wiki-inline-figure">
+                                    <div class="wiki-figure-frame">
+                                        <img
+                                            src="/src/assets/images/gba_pcb_architecture_1796084538903.jpg"
+                                            alt="Exposed green printed circuit board of a handheld console showing the central square processor, quartz crystal, and cartridge connector pins"
+                                            referrerpolicy="no-referrer"
+                                            onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
+                                        />
+                                        <div class="wiki-figure-fallback">
+                                            Mainboard schematic reference: Central AGP-CPU, 16.78 MHz crystal oscillator, and 32-pin Game Pak bus.
+                                        </div>
+                                    </div>
+                                    <figcaption>
+                                        <strong>Figure 1.</strong> Internal printed circuit board layout featuring the central custom ARM7TDMI SoC, 16.78 MHz quartz oscillator, and 32-pin Game Pak cartridge slot.
+                                    </figcaption>
+                                </figure>
+
+                                <p>
+                                    Every subsystem on the Game Boy Advance—including RAM, graphics memory, cartridge ROM, and hardware control registers—shares a unified 32-bit address space. Access latency varies dramatically by region: internal <strong>IWRAM</strong> operates over a zero-waitstate 32-bit bus, making it ideal for performance-critical routines and ARM-mode interrupt handlers, while <strong>EWRAM</strong> and <strong>Game Pak ROM</strong> sit on narrower 16-bit buses with configurable waitstates.
+                                </p>
+
+                                <div class="wiki-interactive-box" aria-label="Interactive GBA Memory Map Explorer">
+                                    <div class="wiki-interactive-header">
+                                        <h3 class="wiki-interactive-title" style="margin: 0;">Interactive Memory Map Explorer</h3>
+                                        <div class="wiki-segmented" role="tablist" aria-label="Memory regions">
+                                            <button type="button" class="wiki-seg-btn active" data-mem="bios">BIOS</button>
+                                            <button type="button" class="wiki-seg-btn" data-mem="ewram">EWRAM</button>
+                                            <button type="button" class="wiki-seg-btn" data-mem="iwram">IWRAM</button>
+                                            <button type="button" class="wiki-seg-btn" data-mem="io">I/O Registers</button>
+                                            <button type="button" class="wiki-seg-btn" data-mem="vram">VRAM &amp; OAM</button>
+                                            <button type="button" class="wiki-seg-btn" data-mem="rom">Game Pak ROM</button>
+                                        </div>
+                                    </div>
+                                    <table class="wiki-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Address Range</th>
+                                                <th>Region</th>
+                                                <th>Capacity</th>
+                                                <th>Bus Width</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="memTableBody">
+                                            <tr data-mem-row="bios" class="selected-row">
+                                                <td class="wiki-mono">0x00000000–0x00003FFF</td>
+                                                <td>System BIOS</td>
+                                                <td>16 KB</td>
+                                                <td>32-bit</td>
+                                            </tr>
+                                            <tr data-mem-row="ewram">
+                                                <td class="wiki-mono">0x02000000–0x0203FFFF</td>
+                                                <td>On-board Work RAM (EWRAM)</td>
+                                                <td>256 KB</td>
+                                                <td>16-bit</td>
+                                            </tr>
+                                            <tr data-mem-row="iwram">
+                                                <td class="wiki-mono">0x03000000–0x03007FFF</td>
+                                                <td>On-chip Work RAM (IWRAM)</td>
+                                                <td>32 KB</td>
+                                                <td>32-bit</td>
+                                            </tr>
+                                            <tr data-mem-row="io">
+                                                <td class="wiki-mono">0x04000000–0x040003FE</td>
+                                                <td>Memory-Mapped I/O</td>
+                                                <td>1 KB</td>
+                                                <td>16 / 32-bit</td>
+                                            </tr>
+                                            <tr data-mem-row="vram">
+                                                <td class="wiki-mono">0x05000000–0x070003FF</td>
+                                                <td>Palette, VRAM &amp; OAM</td>
+                                                <td>98 KB total</td>
+                                                <td>16 / 32-bit</td>
+                                            </tr>
+                                            <tr data-mem-row="rom">
+                                                <td class="wiki-mono">0x08000000–0x0DFFFFFF</td>
+                                                <td>Game Pak ROM</td>
+                                                <td>Up to 32 MB</td>
+                                                <td>16-bit</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    <div class="wiki-detail-strip" id="memDetailText">
+                                        <strong>System BIOS (16 KB, 32-bit):</strong> Contains boot animation, reset vectors, and software interrupts (SWI) for decompression (LZ77, Huffman), division, and Wait-for-VBlank power saving. Protected against reads once execution leaves BIOS space.
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section id="graphics-ppu">
+                                <h2>Picture Processing Unit (PPU)</h2>
+                                <p>
+                                    The Game Boy Advance drives a 240 × 160 pixel reflective TFT color LCD at approximately <strong>59.73 frames per second</strong>. Each frame consists of 228 horizontal scanlines: 160 visible lines followed by 68 invisible lines known as the <strong>Vertical Blank (V-Blank)</strong> interval. During each visible scanline, the PPU spends 960 CPU cycles (240 pixels × 4 cycles) drawing pixels from left to right, followed by a 272-cycle <strong>Horizontal Blank (H-Blank)</strong> period.<a href="#ref-2" class="wiki-ref-link">[2]</a>
+                                </p>
+                                <p>
+                                    Developers synchronize animations and per-line parallax or perspective effects (often called <em>Mode 7</em> effects) by updating scroll or affine registers inside H-Blank DMA transfers or interrupts. The PPU supports six distinct video modes via the <code>DISPCNT</code> register:
+                                </p>
+
+                                <div class="wiki-interactive-box" aria-label="PPU Video Mode Reference">
+                                    <div class="wiki-interactive-header">
+                                        <h3 class="wiki-interactive-title" style="margin: 0;">PPU Rendering Modes</h3>
+                                        <div class="wiki-segmented" role="tablist" aria-label="Video modes">
+                                            <button type="button" class="wiki-seg-btn active" data-ppu="mode0">Mode 0 (Tiled)</button>
+                                            <button type="button" class="wiki-seg-btn" data-ppu="mode1">Mode 1 (Hybrid)</button>
+                                            <button type="button" class="wiki-seg-btn" data-ppu="mode2">Mode 2 (Affine)</button>
+                                            <button type="button" class="wiki-seg-btn" data-ppu="mode3">Mode 3 (Bitmap)</button>
+                                            <button type="button" class="wiki-seg-btn" data-ppu="mode4">Mode 4 (Page Flip)</button>
+                                        </div>
+                                    </div>
+                                    <div class="wiki-detail-strip" id="ppuDetailText" style="margin-top: 0;">
+                                        <strong>Mode 0 — Four Regular Tiled Backgrounds (BG0–BG3):</strong> Supports up to 4 independent scrolling tile layers using 8×8 pixel tiles in 16-color or 256-color palettes, alongside up to 128 hardware sprites (OBJ) in Object Attribute Memory (OAM). Most 2D platformers and RPGs use Mode 0.
+                                    </div>
+                                </div>
+
+                                <p>
+                                    Beyond background layers, the PPU evaluates up to <strong>128 hardware sprites</strong> stored in the 1 KB Object Attribute Memory (OAM). Sprites support hardware horizontal/vertical flipping, 2D affine scaling and rotation matrices, semi-transparent alpha blending, mosaic pixelation, and rectangular clipping windows.<a href="#ref-2" class="wiki-ref-link">[2]</a>
+                                </p>
+                            </section>
+
+                            <section id="audio">
+                                <h2>Audio hardware</h2>
+                                <p>
+                                    Sound synthesis combines two distinct audio engines mixed together before reaching the speaker and stereo headphone DAC:
+                                </p>
+                                <ul>
+                                    <li><strong>Programmable Sound Generator (PSG):</strong> Four legacy channels inherited from the original Game Boy—two pulse/square wave channels (one with hardware frequency sweep), one 4-bit programmable wave RAM channel, and one linear-feedback shift register (LFSR) noise generator.</li>
+                                    <li><strong>Direct Sound A &amp; B:</strong> Two 8-bit signed PCM digital audio channels fed by 32-byte hardware FIFO buffers. Hardware Timers 0 and 1 determine the playback sample rate, while DMA channels 1 and 2 automatically refill the FIFOs whenever samples drop below half capacity, enabling polyphonic music and voice playback with minimal CPU overhead.</li>
+                                </ul>
+                            </section>
+
+                            <section id="game-pak">
+                                <h2>Game Pak cartridges and storage</h2>
+                                <p>
+                                    Cartridges ("Game Paks") map their read-only memory directly into the CPU address bus starting at <span class="wiki-mono">0x08000000</span>, meaning the processor executes instructions straight from cartridge flash/mask ROM without copying an entire game into RAM. Save data is persisted on separate cartridge chips—such as battery-backed <strong>SRAM</strong>, serial <strong>EEPROM</strong> (512 bytes or 8 KB), or 64/128 KB <strong>Flash memory</strong>—and specialized cartridges added hardware such as real-time clocks (RTC), solar light sensors, and piezoelectric gyroscopes.<a href="#ref-3" class="wiki-ref-link">[3]</a>
+                                </p>
+                            </section>
+
+                            <section id="how-emulators-work">
+                                <h2>How <span class="emu-cloak" data-open-emulator="true">emulators</span> work</h2>
+                                <div class="wiki-emulator-box">
+                                    <p>
+                                        A software <span class="emu-cloak" data-open-emulator="true">emulator</span> recreates the physical chips of the Game Boy Advance inside a host computer so unmodified game binaries execute as if they were running on real silicon. Rather than translating game code ahead of time for a specific operating system, an <span class="emu-cloak" data-open-emulator="true">emulator</span> models each hardware component—CPU, memory bus, PPU, timers, DMA, and audio—and keeps them synchronized cycle by cycle.<a href="#ref-4" class="wiki-ref-link">[4]</a>
+                                    </p>
+                                </div>
+
+                                <h3>1. The Fetch–Decode–Execute loop</h3>
+                                <p>
+                                    At its core, an <span class="emu-cloak" data-open-emulator="true">emulator</span> maintains a virtual copy of the ARM7TDMI registers (<span class="wiki-mono">R0–R15</span>, <span class="wiki-mono">CPSR</span>, and banked mode registers) inside host memory. In an interpreter-based <span class="emu-cloak" data-open-emulator="true">emulator</span>, a tight loop reads the 32-bit ARM or 16-bit Thumb opcode at the Program Counter (<span class="wiki-mono">R15</span>), decodes the bitfields to identify the instruction (such as <code>ADD</code>, <code>LDR</code>, or <code>B</code>), updates registers and status flags, and advances a cycle counter. Higher-performance designs use a dynamic recompiler (JIT) to translate blocks of guest ARM instructions directly into native host machine code.
+                                </p>
+
+                                <h3>2. Memory-mapped bus &amp; waitstate timing</h3>
+                                <p>
+                                    Every memory read or write passes through a bus router inside the <span class="emu-cloak" data-open-emulator="true">emulator</span> that inspects the upper address bits (<span class="wiki-mono">0x02</span> for EWRAM, <span class="wiki-mono">0x03</span> for IWRAM, <span class="wiki-mono">0x04</span> for I/O, <span class="wiki-mono">0x06</span> for VRAM, <span class="wiki-mono">0x08</span> for ROM). Writes to I/O registers trigger immediate side effects—for example, writing to <span class="wiki-mono">DMA3CNT_H</span> starts a memory block copy, while reading <span class="wiki-mono">KEYINPUT</span> (<span class="wiki-mono">0x04000130</span>) returns the current controller button state. Accurate cycle counting ensures that software relying on exact bus waitstates or raster timing runs without visual glitches.
+                                </p>
+
+                                <h3>3. Scanline-synchronized PPU rasterization</h3>
+                                <p>
+                                    Because GBA software frequently changes scroll offsets or palette entries mid-frame during H-Blank, a faithful <span class="emu-cloak" data-open-emulator="true">emulator</span> cannot draw the whole screen at once. Instead, an event scheduler pauses the CPU every 1,232 cycles to advance the virtual PPU by one scanline, renders those 240 pixels into a host RGBA framebuffer according to the active video mode, raises H-Blank or V-Blank interrupts (<span class="wiki-mono">IF</span>), and submits the finished 240 × 160 texture to a display surface at 59.73 Hz.
+                                </p>
+
+                                <h3>4. Audio resampling and portability</h3>
+                                <p>
+                                    To match the host audio hardware (typically 44.1 kHz or 48 kHz) without audio crackling or speed drift, the <span class="emu-cloak" data-open-emulator="true">emulator</span> mixes the PSG and Direct Sound channels into a ring buffer and dynamically resamples output frames to keep video and audio locked in sync. Cross-platform C/C++ implementations such as mGBA can also target portable runtimes like WebAssembly so an <span class="emu-cloak" data-open-emulator="true">emulator</span> preserves hardware behavior across desktop and browser environments alike.
+                                </p>
+                            </section>
+
+                            <section id="references">
+                                <h2>References</h2>
+                                <ol class="wiki-references">
+                                    <li id="ref-1">Korth, Martin. <em>GBATEK — Gameboy Advance Technical Information</em>. ARM7TDMI CPU, Memory Map, and Bus Timing Specifications.</li>
+                                    <li id="ref-2">Tonc GBA Programming Guide. <em>GBA Video Modes, Background Matrices, and Object Attribute Memory (OAM)</em>.</li>
+                                    <li id="ref-3">Nintendo Co., Ltd. (2001). <em>Game Boy Advance Hardware Architecture &amp; Game Pak Cartridge Overview</em>.</li>
+                                    <li id="ref-4">endrift (Jeffrey Pfau). <em>mGBA Architecture Notes: Cycle-Accurate Scheduling, PPU Scanlines, and Audio Resampling</em>.</li>
+                                </ol>
+                            </section>
+                        </div>
+
+                        <aside class="wiki-infobox" aria-label="Game Boy Advance Specifications">
+                            <div class="wiki-infobox-title">Game Boy Advance</div>
+                            <div class="wiki-figure-frame">
+                                <img
+                                    src="/src/assets/images/gba_handheld_hardware_1796084538950.jpg"
+                                    alt="Original indigo purple Game Boy Advance handheld console"
+                                    referrerpolicy="no-referrer"
+                                    onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
+                                />
+                                <div class="wiki-figure-fallback">
+                                    Game Boy Advance (AGB-001) Hardware
+                                </div>
+                            </div>
+                            <p class="wiki-figure-caption">Original AGB-001 model (Indigo, 2001)</p>
+
+                            <dl class="wiki-infobox-dl">
+                                <dt>Developer</dt>
+                                <dd>Nintendo R&amp;D</dd>
+                                <dt>Release date</dt>
+                                <dd>March 21, 2001 (JP)<br>June 11, 2001 (NA)</dd>
+                                <dt>Main CPU</dt>
+                                <dd>32-bit ARM7TDMI @ 16.78 MHz</dd>
+                                <dt>Secondary CPU</dt>
+                                <dd>8-bit Sharp LR35902 @ 8.38 / 4.19 MHz</dd>
+                                <dt>Memory</dt>
+                                <dd>32 KB IWRAM, 256 KB EWRAM, 96 KB VRAM</dd>
+                                <dt>Display</dt>
+                                <dd>2.9 in TFT LCD, 240 × 160 px, 15-bit RGB (32,768 colors)</dd>
+                                <dt>Audio</dt>
+                                <dd>4-ch PSG + Dual 8-bit Direct Sound PCM</dd>
+                                <dt>Media</dt>
+                                <dd>Game Pak cartridge (up to 32 MB)</dd>
+                                <dt>Power</dt>
+                                <dd>2 × AA batteries (approx. 15 hr)</dd>
+                                <dt>Dimensions</dt>
+                                <dd>82 × 144.5 × 24.5 mm</dd>
+                            </dl>
+                        </aside>
+                    </div>
+                </main>
+            </div>
+
+            <footer class="wiki-footer">
+                <span>Wikepedia · Game Boy Advance Hardware Reference</span>
+                <span>Text is available for educational hardware study · Last updated November 2026</span>
+            </footer>
+        </div>
+
+        <!-- EmulatorJS Workspace (revealed when user clicks the word "emulator" or "Open Emulator") -->
+        <div id="emulatorView" aria-hidden="true">
+            <div id="apexealSplash" role="status" aria-label="Apexeal Studios">
+                <img src="/public/assets/aistudio/Untitled_Design_8294aa71.png" alt="Apexeal Studios Logo" class="apexeal-splash-logo" referrerpolicy="no-referrer">
+                <p class="apexeal-splash-title">APEXEAL</p>
+                <p class="apexeal-splash-tagline">Beyond Beginnings</p>
+            </div>
+
+            <div id="emulatorTopBar">
+                <button type="button" class="emu-back-btn" id="backToWikiBtn">&larr; Back to Wikepedia Article</button>
+                <span class="emu-brand-title">EmulatorJS Workspace</span>
+                <span class="emu-studio-mark">
+                    <img src="/public/assets/aistudio/Untitled_Design_8294aa71.png" alt="Apexeal Studios" class="emu-studio-logo" referrerpolicy="no-referrer">
+                    <span>Apexeal Studios</span>
+                </span>
+            </div>
+
+            <div id="top">
+                <img src="docs/Logo-light.png" alt="EmulatorJS Logo" class="logo" referrerpolicy="no-referrer">
+                <h1>EmulatorJS</h1>
+                <div id="navTabs">
+                    <button type="button" class="navTab active" id="tabLibrary">Games Library</button>
+                    <button type="button" class="navTab" id="tabUpload">Upload ROM</button>
+                    <button type="button" class="navTab" id="tabAdvanced">Options</button>
+                </div>
+            </div>
+            <div id="library">
+                <div id="libraryTitle">
+                    <span>Built-in Library <span id="libraryCount">(0)</span></span>
+                    <span style="font-size: 12px; color: #9ca3af; font-weight: normal;">games.json</span>
+                </div>
+                <input type="text" id="librarySearch" placeholder="Search built-in games..." />
+                <div id="libraryList">
+                    <div class="libraryEmpty">Loading games from games.json...</div>
+                </div>
+                <div id="libraryNotice" style="display: none; margin-top: 10px; padding: 10px 12px; background-color: #1c2029; border: 1px solid #1aafff; border-radius: 4px; color: #e5e7eb; font-size: 13px; line-height: 1.45;"></div>
+            </div>
+            <div id="box" style="display: none;">
+                <input type="file" id="input" title="Upload" />
+                Drag GBA / retro ROM file or click here
+            </div>
+            <div id="advanced" style="display: none;">
+                <div id="advancedToggleBox">
+                    <input type="checkbox" id="advancedToggle" />
+                    <label for="advancedToggle"> Show Advanced Options</label>
+                </div>
+                <div id="advancedOptionsBox">
+                    <div class="advancedOptionsBoxRow">
+                        <input type="file" id="inputAdvanced" title="BIOS" />
+                        <label for="inputAdvanced"> Upload BIOS file (if required)</label>
+                    </div>
+                    <div class="advancedOptionsBoxRow">
+                        <input type="checkbox" id="debugToggle" />
+                        <label for="debugToggle"> Enable Debug Mode</label>
+                    </div>
+                    <div id="advancedOptionsBoxThreads" class="advancedOptionsBoxRow">
+                        <input type="checkbox" id="threadsToggle" />
+                        <label for="threadsToggle"> Enable Threads</label>
+                    </div>
+                    <div id="advancedOptionsCache" class="advancedOptionsBoxRow">
+                        <input type="checkbox" id="cacheToggle" checked="checked" />
+                        <label for="cacheToggle"> Enable Cache</label>
+                    </div>
+                    <div class="advancedOptionsBoxRow">
+                        <span>Browser mode: </span>
+                        <input type="radio" id="browserModeAuto" name="browserMode" value="auto">
+                        <label for="browserModeAuto"> Auto </label>
+                        <input type="radio" id="browserModeDesktop" name="browserMode" value="desktop">
+                        <label for="browserModeDesktop"> Desktop </label>
+                        <input type="radio" id="browserModeMobile" name="browserMode" value="mobile">
+                        <label for="browserModeMobile"> Mobile </label>
+                    </div>
+                </div>
+            </div>
+
+            <footer id="emulatorFooter">
+                <img src="/public/assets/aistudio/Untitled_Design_8294aa71.png" alt="Apexeal Studios" class="emu-footer-logo" referrerpolicy="no-referrer">
+                <span>Developed by Apexeal Studios · Beyond Beginnings</span>
+            </footer>
+        </div>
+
+        <script>
+            // View switching between Wikepedia article and EmulatorJS workspace
+            const wikiView = document.getElementById("wikiView");
+            const emulatorView = document.getElementById("emulatorView");
+            const backToWikiBtn = document.getElementById("backToWikiBtn");
+            const apexealSplash = document.getElementById("apexealSplash");
+            let splashShown = false;
+            let splashTimer = null;
+
+            function hideApexealSplash() {
+                if (!apexealSplash || apexealSplash.style.display === "none") return;
+                if (splashTimer) {
+                    clearTimeout(splashTimer);
+                    splashTimer = null;
+                }
+                const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                if (reducedMotion) {
+                    apexealSplash.style.display = "none";
+                    return;
+                }
+                apexealSplash.classList.add("fade-out");
+                setTimeout(() => {
+                    apexealSplash.style.display = "none";
+                    apexealSplash.classList.remove("fade-out");
+                }, 360);
+            }
+
+            if (apexealSplash) {
+                apexealSplash.addEventListener("click", hideApexealSplash);
+            }
+
+            function openEmulatorView(skipSplash = false) {
+                if (wikiView) wikiView.style.display = "none";
+                if (emulatorView) {
+                    emulatorView.classList.add("active");
+                    emulatorView.setAttribute("aria-hidden", "false");
+                }
+                if (!skipSplash && !splashShown && apexealSplash) {
+                    splashShown = true;
+                    apexealSplash.classList.remove("fade-out");
+                    apexealSplash.style.display = "flex";
+                    const dwell = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 650 : 1250;
+                    splashTimer = setTimeout(hideApexealSplash, dwell);
+                }
+                window.scrollTo(0, 0);
+            }
+
+            function openWikiView() {
+                hideApexealSplash();
+                if (emulatorView) {
+                    emulatorView.classList.remove("active");
+                    emulatorView.setAttribute("aria-hidden", "true");
+                }
+                if (wikiView) wikiView.style.display = "block";
+                window.scrollTo(0, 0);
+            }
+
+            document.querySelectorAll("[data-open-emulator='true']").forEach((el) => {
+                el.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    openEmulatorView();
+                });
+            });
+
+            if (backToWikiBtn) {
+                backToWikiBtn.addEventListener("click", () => openWikiView());
+            }
+
+            const printArticleBtn = document.getElementById("printArticleBtn");
+            if (printArticleBtn) {
+                printArticleBtn.addEventListener("click", () => window.print());
+            }
+
+            const wikiTabArticle = document.getElementById("wikiTabArticle");
+            if (wikiTabArticle) {
+                wikiTabArticle.addEventListener("click", () => window.scrollTo(0, 0));
+            }
+
+            // Interactive Memory Map Explorer
+            const MEMORY_DETAILS = {
+                bios: "<strong>System BIOS (16 KB, 32-bit):</strong> Contains the boot animation, reset vectors, and software interrupts (SWI) for decompression (LZ77, Huffman), fast division, and Wait-for-VBlank power saving. Protected against reads once execution leaves BIOS space.",
+                ewram: "<strong>On-board Work RAM / EWRAM (256 KB, 16-bit):</strong> Main general-purpose memory used for level maps, entity structs, and large uncompressed assets. Requires 2 waitstates per 16-bit read.",
+                iwram: "<strong>On-chip Work RAM / IWRAM (32 KB, 32-bit):</strong> Located directly on the CPU die with zero waitstates and full 32-bit bus access. Games copy hot inner loops, 3D software rasterizers, and interrupt handlers here.",
+                io: "<strong>Memory-Mapped I/O (1 KB, 16/32-bit):</strong> Control registers for display mode (DISPCNT), background scroll offsets, DMA transfer triggers, timers, Direct Sound FIFOs, and D-pad/button inputs (KEYINPUT).",
+                vram: "<strong>Palette RAM, VRAM &amp; OAM (98 KB total):</strong> Holds 15-bit BGR color palettes (1 KB), tile patterns and framebuffers (96 KB), and 128 sprite descriptors with affine matrices (1 KB).",
+                rom: "<strong>Game Pak ROM (up to 32 MB, 16-bit):</strong> Executed in place directly over the cartridge bus. Sequential accesses can use prefetch buffering to approach single-cycle Thumb instruction throughput."
+            };
+
+            const memDetailText = document.getElementById("memDetailText");
+            document.querySelectorAll("[data-mem]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const key = btn.getAttribute("data-mem");
+                    document.querySelectorAll("[data-mem]").forEach((b) => b.classList.remove("active"));
+                    btn.classList.add("active");
+                    document.querySelectorAll("[data-mem-row]").forEach((row) => {
+                        row.classList.toggle("selected-row", row.getAttribute("data-mem-row") === key);
+                    });
+                    if (memDetailText && MEMORY_DETAILS[key]) {
+                        memDetailText.innerHTML = MEMORY_DETAILS[key];
+                    }
+                });
+            });
+
+            document.querySelectorAll("[data-mem-row]").forEach((row) => {
+                row.style.cursor = "pointer";
+                row.addEventListener("click", () => {
+                    const key = row.getAttribute("data-mem-row");
+                    const btn = document.querySelector(`[data-mem="${key}"]`);
+                    if (btn) btn.click();
+                });
+            });
+
+            // Interactive PPU Mode Explorer
+            const PPU_DETAILS = {
+                mode0: "<strong>Mode 0 — Four Regular Tiled Backgrounds (BG0–BG3):</strong> Supports up to 4 independent scrolling tile layers using 8×8 pixel tiles in 16-color or 256-color palettes, alongside up to 128 hardware sprites (OBJ) in Object Attribute Memory (OAM). Most 2D platformers and RPGs use Mode 0.",
+                mode1: "<strong>Mode 1 — Hybrid Tiled + Affine:</strong> Provides two regular tiled backgrounds (BG0, BG1) for crisp HUDs and foregrounds paired with one affine-transformable background (BG2) capable of hardware rotation and scaling.",
+                mode2: "<strong>Mode 2 — Dual Affine Backgrounds:</strong> Enables two full affine backgrounds (BG2, BG3) driven by 2×2 transformation matrices (PA, PB, PC, PD), ideal for Mode 7-style pseudo-3D racing tracks and rotating arenas.",
+                mode3: "<strong>Mode 3 — Direct 15-bit Bitmap (240 × 160):</strong> Treats VRAM as a single 16-bit-per-pixel framebuffer (32,768 direct colors) without tile maps. Easy to program for software 3D rendering, though double-buffering requires fast copies.",
+                mode4: "<strong>Mode 4 — Double-Buffered Indexed Bitmap (240 × 160):</strong> Uses 8-bit palette indices so two complete frames fit inside 96 KB of VRAM, allowing tear-free page flipping for full-motion video and early GBA 3D engines."
+            };
+
+            const ppuDetailText = document.getElementById("ppuDetailText");
+            document.querySelectorAll("[data-ppu]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const key = btn.getAttribute("data-ppu");
+                    document.querySelectorAll("[data-ppu]").forEach((b) => b.classList.remove("active"));
+                    btn.classList.add("active");
+                    if (ppuDetailText && PPU_DETAILS[key]) {
+                        ppuDetailText.innerHTML = PPU_DETAILS[key];
+                    }
+                });
+            });
+
+            // TOC active state on scroll
+            const tocLinks = document.querySelectorAll(".wiki-toc a");
+            const sections = Array.from(tocLinks)
+                .map((link) => document.querySelector(link.getAttribute("href")))
+                .filter(Boolean);
+
+            window.addEventListener("scroll", () => {
+                if (wikiView && wikiView.style.display === "none") return;
+                const scrollPos = window.scrollY + 120;
+                let currentId = sections[0]?.id;
+                for (const section of sections) {
+                    if (section.offsetTop <= scrollPos) {
+                        currentId = section.id;
+                    }
+                }
+                tocLinks.forEach((link) => {
+                    link.classList.toggle("active", link.getAttribute("href") === `#${currentId}`);
+                });
+            }, { passive: true });
+
+            // EmulatorJS Launcher & Options Logic
+            let enableDebug = false;
+            let enableThreads = false;
+            let browserMode;
+
+            const biosFileInput = document.getElementById("inputAdvanced");
+            const advancedToggle = document.getElementById("advancedToggle");
+            const advanced = document.getElementById("advanced");
+            const advancedOptionsBox = document.getElementById("advancedOptionsBox");
+            advancedOptionsBox.style.display = "none";
+            advancedToggle.addEventListener("change", (event) => {
+                advancedOptionsBox.style.display = event.target.checked ? "block" : "none";
+            });
+
+            const queryString = window.location.search;
+            const urlParams = new URLSearchParams(queryString);
+            const debugToggle = document.getElementById("debugToggle");
+            debugToggle.addEventListener("change", (event) => {
+                enableDebug = event.target.checked;
+            });
+            const cacheToggle = document.getElementById("cacheToggle");
+            window.EJS_cacheConfig = {
+                enabled: true,
+                cacheMaxSizeMB: 4096,
+                cacheMaxAgeMins: 7200
+            };
+            cacheToggle.addEventListener("change", (event) => {
+                window.EJS_cacheConfig.enabled = event.target.checked;
+            });
+            const threadsToggleAvailable = document.getElementById("advancedOptionsBoxThreads");
+            const threadsToggle = document.getElementById("threadsToggle");
+            threadsToggle.addEventListener("change", (event) => {
+                enableThreads = event.target.checked;
+            });
+            if (parseInt(urlParams.get("debug")) === 1 || urlParams.get("debug") === "true") {
+                enableDebug = true;
+                debugToggle.checked = true;
+            } else {
+                debugToggle.checked = false;
+            }
+
+            if (window.SharedArrayBuffer) {
+                threadsToggleAvailable.style.display = "block";
+                if (parseInt(urlParams.get("threads")) === 1 || urlParams.get("threads") === "true") {
+                    enableThreads = true;
+                    threadsToggle.checked = true;
+                } else {
+                    threadsToggle.checked = false;
+                }
+            } else {
+                threadsToggleAvailable.style.display = "none";
+            }
+
+            const browserModeAuto = document.getElementById("browserModeAuto");
+            browserModeAuto.addEventListener("change", (event) => {
+                if (event.target.checked) browserMode = undefined;
+            });
+            const browserModeDesktop = document.getElementById("browserModeDesktop");
+            browserModeDesktop.addEventListener("change", (event) => {
+                if (event.target.checked) browserMode = "desktop";
+            });
+            const browserModeMobile = document.getElementById("browserModeMobile");
+            browserModeMobile.addEventListener("change", (event) => {
+                if (event.target.checked) browserMode = "mobile";
+            });
+            if (urlParams.get("browserMode")) {
+                browserMode = urlParams.get("browserMode");
+                switch (browserMode) {
+                    case 1:
+                    case "1":
+                    case "mobile":
+                        browserModeMobile.checked = true;
+                        break;
+                    case 2:
+                    case "2":
+                    case "desktop":
+                        browserModeDesktop.checked = true;
+                        break;
+                    default:
+                        browserModeAuto.checked = true;
+                        break;
+                }
+            } else {
+                browserModeAuto.checked = true;
+            }
+
+            if (urlParams.get("rom")) {
+                openEmulatorView(true);
+                run(false, urlParams.get("rom"));
+            }
+
+            function clearLauncherForDisplay() {
+                const splash = document.getElementById("apexealSplash");
+                if (splash) splash.remove();
+                const emuTopBar = document.getElementById("emulatorTopBar");
+                if (emuTopBar) emuTopBar.remove();
+                const top = document.getElementById("top");
+                if (top) top.remove();
+                const box = document.getElementById("box");
+                if (box) box.remove();
+                const adv = document.getElementById("advanced");
+                if (adv) adv.remove();
+                const library = document.getElementById("library");
+                if (library) library.remove();
+                const emuFooter = document.getElementById("emulatorFooter");
+                if (emuFooter) emuFooter.remove();
+                if (wikiView) wikiView.remove();
+            }
+
+            async function run(upload, file) {
+                const input = document.getElementById("input");
+                const url = upload ? input.files[0] : `roms/${file}`;
+                const parts = upload ? input.files[0].name.split(".") : file.split(".");
+                const biosUrl = biosFileInput.files.length > 0 ? biosFileInput.files[0] : "";
+
+                const core = await (async (ext) => {
+                    if (["fds", "nes", "unif", "unf"].includes(ext)) return "nes";
+                    if (["smc", "fig", "sfc", "gd3", "gd7", "dx2", "bsx", "swc"].includes(ext)) return "snes";
+                    if (["z64", "n64"].includes(ext)) return "n64";
+                    if (["pce"].includes(ext)) return "pce";
+                    if (["ngp", "ngc"].includes(ext)) return "ngp";
+                    if (["ws", "wsc"].includes(ext)) return "ws";
+                    if (["col", "cv"].includes(ext)) return "coleco";
+                    if (["d64"].includes(ext)) return "vice_x64sc";
+                    if (["md", "sg", "smd", "gen"].includes(ext)) return "segaMD";
+                    if (["nds", "gba", "gb", "z64", "n64", "nes", "snes"].includes(ext)) return ext;
+                    if (["3ds", "cci", "cia", "cxi", "app"].includes(ext)) return "3ds";
+
+                    return await new Promise((resolve) => {
+                        const coreValues = {
+                            "Nintendo 64": "n64",
+                            "Nintendo Game Boy": "gb",
+                            "Nintendo Game Boy Advance": "gba",
+                            "Nintendo DS": "nds",
+                            "Nintendo Entertainment System": "nes",
+                            "Super Nintendo Entertainment System": "snes",
+                            "PlayStation": "psx",
+                            "Virtual Boy": "vb",
+                            "Sega Mega Drive": "segaMD",
+                            "Sega Master System": "segaMS",
+                            "Sega CD": "segaCD",
+                            "Atari Lynx": "lynx",
+                            "Sega 32X": "sega32x",
+                            "Atari Jaguar": "jaguar",
+                            "Sega Game Gear": "segaGG",
+                            "Sega Saturn": "segaSaturn",
+                            "Atari 7800": "atari7800",
+                            "Atari 2600": "atari2600",
+                            "Arcade": "arcade",
+                            "NEC TurboGrafx-16/SuperGrafx/PC Engine": "pce",
+                            "NEC PC-FX": "pcfx",
+                            "SNK NeoGeo Pocket (Color)": "ngp",
+                            "Bandai WonderSwan (Color)": "ws",
+                            "ColecoVision": "coleco",
+                            "Commodore 64": "vice_x64sc",
+                            "Commodore 128": "vice_x128",
+                            "Commodore VIC20": "vice_xvic",
+                            "Commodore Plus/4": "vice_xplus4",
+                            "Commodore PET": "vice_xpet",
+                            "Amiga": "puae"
+                        };
+
+                        if (enableThreads) {
+                            coreValues["DOSBOX-PURE"] = "dosbox_pure";
+                            coreValues["PlayStation Portable"] = "ppsspp";
+                            coreValues["Nintendo 3DS"] = "3ds";
+                        }
+
+                        for (const c in coreValues) {
+                            if (c.toLowerCase() === ext || coreValues[c].toLowerCase() === ext) {
+                                return resolve(coreValues[c]);
+                            }
+                        }
+
+                        const cores = Object.keys(coreValues).sort().reduce((obj, key) => {
+                            obj[key] = coreValues[key];
+                            return obj;
+                        }, {});
+
+                        const box = document.getElementById("box");
+                        const button = document.createElement("button");
+                        button.className = "emu-core-btn";
+                        const select = document.createElement("select");
+
+                        for (const type in cores) {
+                            const option = document.createElement("option");
+                            option.value = cores[type];
+                            option.textContent = type;
+                            select.appendChild(option);
+                        }
+
+                        button.onclick = () => resolve(select[select.selectedIndex].value);
+                        button.textContent = "Load game";
+                        box.innerHTML = "";
+                        box.appendChild(select);
+                        box.appendChild(button);
+                    });
+                })(parts.pop().toLowerCase());
+
+                const div = document.createElement("div");
+                const sub = document.createElement("div");
+                const script = document.createElement("script");
+
+                sub.id = "game";
+                div.id = "display";
+
+                clearLauncherForDisplay();
+                div.appendChild(sub);
+                emulatorView.appendChild(div);
+
+                window.EJS_player = "#game";
+                window.EJS_gameName = parts.shift();
+                window.EJS_biosUrl = biosUrl;
+                window.EJS_gameUrl = url;
+                window.EJS_core = core;
+                window.EJS_pathtodata = "data/";
+                window.EJS_startOnLoaded = true;
+                window.EJS_DEBUG_XX = enableDebug;
+                window.EJS_threads = enableThreads;
+                if (browserMode) {
+                    window.EJS_browserMode = browserMode;
+                }
+                window.EJS_askBeforeExit = false;
+                window.EJS_onExit = () => {
+                    window.location.reload();
+                };
+
+                script.src = "data/loader.js";
+                document.body.appendChild(script);
+            }
+
+            function showLibraryNotice(message, showUploadButton) {
+                const notice = document.getElementById("libraryNotice");
+                if (!notice) return;
+                notice.innerHTML = "";
+                const text = document.createElement("div");
+                text.textContent = message;
+                notice.appendChild(text);
+                if (showUploadButton) {
+                    const uploadBtn = document.createElement("button");
+                    uploadBtn.type = "button";
+                    uploadBtn.className = "libraryPlayBtn";
+                    uploadBtn.style.marginTop = "8px";
+                    uploadBtn.textContent = "Go to Upload ROM";
+                    uploadBtn.onclick = () => switchTab("upload");
+                    notice.appendChild(uploadBtn);
+                }
+                notice.style.display = "block";
+            }
+
+            async function launchLibraryGame(game) {
+                const notice = document.getElementById("libraryNotice");
+                if (notice) notice.style.display = "none";
+
+                try {
+                    const checkRes = await fetch(`/api/check-rom?path=${encodeURIComponent(game.url)}`);
+                    if (checkRes.ok) {
+                        const checkData = await checkRes.json();
+                        if (!checkData.exists) {
+                            showLibraryNotice(
+                                `ROM file "${game.url}" is not present on the server yet. Place the ROM file at "${game.url}" or upload your own ROM to play.`,
+                                true
+                            );
+                            return;
+                        }
+                    }
+                } catch (e) {
+                    console.warn("Could not verify ROM availability:", e);
+                }
+
+                const debugEnabled = document.getElementById("debugToggle").checked;
+                const threadsEnabled = document.getElementById("threadsToggle").checked;
+                const selectedBrowserMode = Array.from(document.getElementsByName("browserMode")).find((r) => r.checked)?.value;
+                const biosFile = document.getElementById("inputAdvanced").files[0];
+                const biosUrl = biosFile ? URL.createObjectURL(biosFile) : "";
+
+                const div = document.createElement("div");
+                const sub = document.createElement("div");
+                const script = document.createElement("script");
+
+                sub.id = "game";
+                div.id = "display";
+
+                clearLauncherForDisplay();
+                div.appendChild(sub);
+                emulatorView.appendChild(div);
+
+                window.EJS_player = "#game";
+                window.EJS_gameName = game.name;
+                window.EJS_gameUrl = game.url;
+                window.EJS_core = game.core;
+                window.EJS_biosUrl = biosUrl;
+                window.EJS_pathtodata = "data/";
+                window.EJS_startOnLoaded = true;
+                window.EJS_DEBUG_XX = debugEnabled;
+                window.EJS_threads = threadsEnabled;
+                if (selectedBrowserMode) {
+                    window.EJS_browserMode = selectedBrowserMode;
+                }
+                window.EJS_askBeforeExit = false;
+                window.EJS_onExit = () => {
+                    window.location.reload();
+                };
+
+                script.src = "data/loader.js";
+                document.body.appendChild(script);
+            }
+
+            let libraryGames = [];
+
+            async function loadGamesLibrary() {
+                try {
+                    const res = await fetch("games.json");
+                    if (res.ok) {
+                        libraryGames = await res.json();
+                    }
+                } catch (e) {
+                    console.warn("Could not load games.json", e);
+                }
+                renderLibrary(libraryGames);
+            }
+
+            function renderLibrary(games) {
+                const listEl = document.getElementById("libraryList");
+                const countEl = document.getElementById("libraryCount");
+                if (!listEl) return;
+                listEl.innerHTML = "";
+                if (countEl) countEl.textContent = `(${games.length})`;
+
+                if (!games || games.length === 0) {
+                    const empty = document.createElement("div");
+                    empty.className = "libraryEmpty";
+                    empty.textContent = "No games found in games.json";
+                    listEl.appendChild(empty);
+                    return;
+                }
+
+                games.forEach((game) => {
+                    const item = document.createElement("div");
+                    item.className = "libraryItem";
+
+                    const info = document.createElement("div");
+                    info.className = "libraryItemText";
+
+                    const name = document.createElement("span");
+                    name.className = "libraryItemName";
+                    name.textContent = game.name;
+
+                    const sys = document.createElement("span");
+                    sys.className = "libraryItemSystem";
+                    sys.textContent = `${game.system || game.core.toUpperCase()} · ${game.url}`;
+
+                    info.appendChild(name);
+                    info.appendChild(sys);
+
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "libraryPlayBtn";
+                    btn.textContent = "Play";
+                    btn.onclick = () => launchLibraryGame(game);
+
+                    item.appendChild(info);
+                    item.appendChild(btn);
+                    listEl.appendChild(item);
+                });
+            }
+
+            const searchInput = document.getElementById("librarySearch");
+            if (searchInput) {
+                searchInput.oninput = (e) => {
+                    const q = e.target.value.toLowerCase().trim();
+                    const filtered = libraryGames.filter((g) =>
+                        g.name.toLowerCase().includes(q) ||
+                        (g.system && g.system.toLowerCase().includes(q)) ||
+                        g.core.toLowerCase().includes(q) ||
+                        (g.url && g.url.toLowerCase().includes(q))
+                    );
+                    renderLibrary(filtered);
+                };
+            }
+
+            loadGamesLibrary();
+
+            const tabLibrary = document.getElementById("tabLibrary");
+            const tabUpload = document.getElementById("tabUpload");
+            const tabAdvanced = document.getElementById("tabAdvanced");
+            const libraryEl = document.getElementById("library");
+            const boxEl = document.getElementById("box");
+            const advancedEl = document.getElementById("advanced");
+
+            function switchTab(target) {
+                [tabLibrary, tabUpload, tabAdvanced].forEach((t) => t?.classList.remove("active"));
+                if (target === "library") {
+                    tabLibrary?.classList.add("active");
+                    if (libraryEl) libraryEl.style.display = "block";
+                    if (boxEl) boxEl.style.display = "none";
+                    if (advancedEl) advancedEl.style.display = "none";
+                } else if (target === "upload") {
+                    tabUpload?.classList.add("active");
+                    if (libraryEl) libraryEl.style.display = "none";
+                    if (boxEl) boxEl.style.display = "flex";
+                    if (advancedEl) advancedEl.style.display = "none";
+                } else if (target === "advanced") {
+                    tabAdvanced?.classList.add("active");
+                    if (libraryEl) libraryEl.style.display = "none";
+                    if (boxEl) boxEl.style.display = "none";
+                    if (advancedEl) advancedEl.style.display = "block";
+                }
+            }
+
+            if (tabLibrary) tabLibrary.onclick = () => switchTab("library");
+            if (tabUpload) tabUpload.onclick = () => switchTab("upload");
+            if (tabAdvanced) tabAdvanced.onclick = () => switchTab("advanced");
+
+            const box = document.getElementById("box");
+            const input = document.getElementById("input");
+
+            window.addEventListener("dragover", (e) => {
+                if (!emulatorView.classList.contains("active")) return;
+                e.preventDefault();
+                switchTab("upload");
+            });
+
+            if (input) {
+                input.onchange = async () => {
+                    if (!input.files || input.files.length === 0) return;
+                    run(true);
+                };
+            }
+
+            if (box) {
+                box.ondragover = () => box.setAttribute("drag", true);
+                box.ondragleave = () => box.removeAttribute("drag");
+            }
+        </script>
+    </body>
+</html>
