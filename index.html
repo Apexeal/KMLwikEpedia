@@ -1796,6 +1796,7 @@
                 window.EJS_gameUrl = url;
                 window.EJS_core = core;
                 window.EJS_pathtodata = getInitialDataPath();
+                applyCdnCorePaths(core, window.EJS_pathtodata);
                 window.EJS_startOnLoaded = true;
                 window.EJS_DEBUG_XX = enableDebug;
                 window.EJS_threads = enableThreads;
@@ -1807,36 +1808,158 @@
                     window.location.reload();
                 };
 
-                appendEmulatorLoader();
+                appendEmulatorLoader(core);
             }
 
-            const CDN_DATA_PATH = "https://cdn.emulatorjs.org/stable/data/";
+            const JSDELIVR_NPM_BASE = "https://cdn.jsdelivr.net/npm/@emulatorjs";
+            const UNPKG_NPM_BASE = "https://unpkg.com/@emulatorjs";
+            const JSDELIVR_DATA_PATH = `${JSDELIVR_NPM_BASE}/emulatorjs@4.2.3/data/`;
+            const UNPKG_DATA_PATH = `${UNPKG_NPM_BASE}/emulatorjs@4.2.3/data/`;
+            const EMULATORJS_CDN_DATA_PATH = "https://cdn.emulatorjs.org/stable/data/";
+
+            const CORE_BINARY_MAP = {
+                atari5200: ["a5200"],
+                vb: ["beetle_vb"],
+                nds: ["melonds", "desmume", "desmume2015"],
+                arcade: ["fbneo", "fbalpha2012_cps1", "fbalpha2012_cps2"],
+                nes: ["fceumm", "nestopia"],
+                gb: ["gambatte"],
+                coleco: ["gearcoleco"],
+                segaMS: ["smsplus", "genesis_plus_gx", "picodrive"],
+                segaMD: ["genesis_plus_gx", "picodrive"],
+                segaGG: ["genesis_plus_gx"],
+                segaCD: ["genesis_plus_gx", "picodrive"],
+                sega32x: ["picodrive"],
+                sega: ["genesis_plus_gx", "picodrive"],
+                lynx: ["handy"],
+                mame: ["mame2003_plus", "mame2003"],
+                ngp: ["mednafen_ngp"],
+                pce: ["mednafen_pce"],
+                pcfx: ["mednafen_pcfx"],
+                psx: ["pcsx_rearmed", "mednafen_psx_hw"],
+                ws: ["mednafen_wswan"],
+                gba: ["mgba"],
+                n64: ["mupen64plus_next", "parallel_n64"],
+                "3do": ["opera"],
+                psp: ["ppsspp"],
+                atari7800: ["prosystem"],
+                snes: ["snes9x"],
+                atari2600: ["stella2014"],
+                jaguar: ["virtualjaguar"],
+                segaSaturn: ["yabause"],
+                amiga: ["puae"],
+                puae: ["puae"],
+                c64: ["vice_x64sc"],
+                vice_x64sc: ["vice_x64sc"],
+                c128: ["vice_x128"],
+                vice_x128: ["vice_x128"],
+                pet: ["vice_xpet"],
+                vice_xpet: ["vice_xpet"],
+                plus4: ["vice_xplus4"],
+                vice_xplus4: ["vice_xplus4"],
+                vic20: ["vice_xvic"],
+                vice_xvic: ["vice_xvic"],
+                dos: ["dosbox_pure"],
+                dosbox_pure: ["dosbox_pure"],
+                ppsspp: ["ppsspp"]
+            };
+
+            // Prevent EmulatorJS update-check fetch to cdn.emulatorjs.org from triggering ERR_BLOCKED_BY_CLIENT
+            if (typeof window.fetch === "function" && !window.__ejsVersionFetchPatched) {
+                window.__ejsVersionFetchPatched = true;
+                const nativeFetch = window.fetch.bind(window);
+                window.fetch = function(resource, init) {
+                    const url = typeof resource === "string" ? resource : (resource && resource.url) || "";
+                    if (url.includes("cdn.emulatorjs.org/stable/data/version.json")) {
+                        return Promise.resolve(new Response(JSON.stringify({ version: "4.2.3", current_version: "4.2.3" }), {
+                            status: 200,
+                            headers: { "Content-Type": "application/json" }
+                        }));
+                    }
+                    return nativeFetch(resource, init);
+                };
+            }
 
             function getInitialDataPath() {
                 if (window.location.hostname.endsWith("github.io") || window.location.protocol === "file:") {
-                    return CDN_DATA_PATH;
+                    return JSDELIVR_DATA_PATH;
                 }
                 return "data/";
             }
 
-            function appendEmulatorLoader() {
-                const dataPath = (typeof window.EJS_pathtodata === "string" && window.EJS_pathtodata)
-                    ? window.EJS_pathtodata
-                    : getInitialDataPath();
-                window.EJS_pathtodata = dataPath;
+            function applyCdnCorePaths(coreSystem, dataPath) {
+                let npmOrigin = null;
+                if (dataPath === JSDELIVR_DATA_PATH) {
+                    npmOrigin = JSDELIVR_NPM_BASE;
+                } else if (dataPath === UNPKG_DATA_PATH) {
+                    npmOrigin = UNPKG_NPM_BASE;
+                }
+                if (!npmOrigin) {
+                    window.EJS_paths = undefined;
+                    return;
+                }
+                const binaries = CORE_BINARY_MAP[coreSystem] || [coreSystem];
+                const paths = {};
+                binaries.forEach((bin) => {
+                    const pkgBase = `${npmOrigin}/core-${bin}@4.2.3`;
+                    paths[`${bin}.json`] = `${pkgBase}/reports/${bin}.json`;
+                    paths[`${bin}-wasm.data`] = `${pkgBase}/${bin}-wasm.data`;
+                    paths[`${bin}-legacy-wasm.data`] = `${pkgBase}/${bin}-legacy-wasm.data`;
+                    paths[`${bin}-thread-wasm.data`] = `${pkgBase}/${bin}-thread-wasm.data`;
+                    paths[`${bin}-thread-legacy-wasm.data`] = `${pkgBase}/${bin}-thread-legacy-wasm.data`;
+                });
+                window.EJS_paths = paths;
+            }
 
-                const script = document.createElement("script");
-                let usedCdnFallback = dataPath === CDN_DATA_PATH;
-                script.onerror = () => {
-                    if (usedCdnFallback) return;
-                    usedCdnFallback = true;
-                    window.EJS_pathtodata = CDN_DATA_PATH;
-                    const fallbackScript = document.createElement("script");
-                    fallbackScript.src = CDN_DATA_PATH + "loader.js";
-                    document.body.appendChild(fallbackScript);
+            function showLoaderErrorBanner() {
+                const display = document.getElementById("display");
+                if (!display) return;
+                display.innerHTML = "";
+                const box = document.createElement("div");
+                box.style.cssText = "max-width:520px;margin:48px auto;padding:24px;background:#161920;border:1px solid #384052;border-radius:8px;color:#e5e7eb;font-family:var(--font-sans);text-align:center;line-height:1.55;";
+                const heading = document.createElement("h2");
+                heading.textContent = "Unable to load runtime scripts";
+                heading.style.cssText = "margin:0 0 10px 0;font-size:18px;color:#ffffff;";
+                const body = document.createElement("p");
+                body.textContent = "Your browser or a content-blocking extension prevented loading the required scripts (ERR_BLOCKED_BY_CLIENT). Allow cdn.jsdelivr.net or unpkg.com for this site, or reload to try again.";
+                body.style.cssText = "margin:0 0 16px 0;font-size:14px;color:#9ca3af;";
+                const reloadBtn = document.createElement("button");
+                reloadBtn.type = "button";
+                reloadBtn.className = "libraryPlayBtn";
+                reloadBtn.textContent = "Reload";
+                reloadBtn.onclick = () => window.location.reload();
+                box.appendChild(heading);
+                box.appendChild(body);
+                box.appendChild(reloadBtn);
+                display.appendChild(box);
+            }
+
+            function appendEmulatorLoader(coreSystem) {
+                const startPath = getInitialDataPath();
+                const candidates = startPath === "data/"
+                    ? ["data/", JSDELIVR_DATA_PATH, UNPKG_DATA_PATH, EMULATORJS_CDN_DATA_PATH]
+                    : [JSDELIVR_DATA_PATH, UNPKG_DATA_PATH, EMULATORJS_CDN_DATA_PATH];
+
+                let idx = 0;
+                const tryNext = () => {
+                    if (idx >= candidates.length) {
+                        showLoaderErrorBanner();
+                        return;
+                    }
+                    const currentPath = candidates[idx++];
+                    window.EJS_pathtodata = currentPath;
+                    applyCdnCorePaths(coreSystem, currentPath);
+
+                    const script = document.createElement("script");
+                    script.onerror = () => {
+                        script.remove();
+                        tryNext();
+                    };
+                    script.src = currentPath + "loader.js";
+                    document.body.appendChild(script);
                 };
-                script.src = dataPath + "loader.js";
-                document.body.appendChild(script);
+
+                tryNext();
             }
 
             function showLibraryNotice(message, showUploadButton) {
@@ -1912,6 +2035,7 @@
                 window.EJS_core = game.core;
                 window.EJS_biosUrl = biosUrl;
                 window.EJS_pathtodata = getInitialDataPath();
+                applyCdnCorePaths(game.core, window.EJS_pathtodata);
                 window.EJS_startOnLoaded = true;
                 window.EJS_DEBUG_XX = debugEnabled;
                 window.EJS_threads = threadsEnabled;
@@ -1923,7 +2047,7 @@
                     window.location.reload();
                 };
 
-                appendEmulatorLoader();
+                appendEmulatorLoader(game.core);
             }
 
             let libraryGames = [];
