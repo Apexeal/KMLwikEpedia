@@ -174,7 +174,7 @@ app.use("/docs", async (req, res, next) => {
     return res.status(404).send("Not Found");
 });
 
-app.use("/data", async (req, res, next) => {
+app.use(["/data", "/wiki-cache"], async (req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
 
     const relPath = req.path.replace(/^\/+/, "");
@@ -186,7 +186,7 @@ app.use("/data", async (req, res, next) => {
     if (localPath.startsWith(DATA_DIR + path.sep)) {
         try {
             if (fs.statSync(localPath).isFile()) {
-                return next();
+                return res.sendFile(localPath);
             }
         } catch {
             // File not present locally; check regional localization fallback or CDN
