@@ -10,14 +10,22 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = "0.0.0.0";
 
-const CORES_DIR = path.resolve(__dirname, "data", "cores");
-const LOCALIZATION_DIR = path.resolve(__dirname, "data", "localization");
-const CDN_BASES = [
-    "https://cdn.emulatorjs.org/4.3.0-pre/data/cores",
-    "https://cdn.emulatorjs.org/stable/data/cores"
+const DATA_DIR = path.resolve(__dirname, "data");
+const LOCALIZATION_DIR = path.resolve(DATA_DIR, "localization");
+const CDN_DATA_BASES = [
+    "https://cdn.emulatorjs.org/stable/data",
+    "https://cdn.emulatorjs.org/4.3.0-pre/data"
 ];
-const MAX_CORE_CACHE_ENTRIES = 24;
-const coreCache = new Map();
+const MAX_DATA_CACHE_ENTRIES = 48;
+const dataCache = new Map();
+
+const getDefaultContentType = (relPath) => {
+    if (relPath.endsWith(".js")) return "text/javascript; charset=utf-8";
+    if (relPath.endsWith(".css")) return "text/css; charset=utf-8";
+    if (relPath.endsWith(".json")) return "application/json; charset=utf-8";
+    if (relPath.endsWith(".wasm")) return "application/wasm";
+    return "application/octet-stream";
+};
 
 const BLOCKED_PREFIXES = [
     "/node_modules",
@@ -72,27 +80,7 @@ app.get("/api/check-rom", (req, res) => {
     }
 });
 
-app.use("/data/localization", (req, res, next) => {
-    if (req.method !== "GET" && req.method !== "HEAD") return next();
-    const relPath = req.path.replace(/^\/+/, "");
-    if (!relPath || relPath.includes("..") || relPath.includes("\\")) {
-        return res.status(400).send("Bad Request");
-    }
-    const exactPath = path.resolve(LOCALIZATION_DIR, relPath);
-    if (exactPath.startsWith(LOCALIZATION_DIR + path.sep) && fs.existsSync(exactPath)) {
-        return next();
-    }
-    const baseMatch = relPath.match(/^([a-z]{2,3})[-_][A-Za-z0-9]+\.json$/);
-    if (baseMatch) {
-        const fallbackPath = path.resolve(LOCALIZATION_DIR, `${baseMatch[1]}.json`);
-        if (fallbackPath.startsWith(LOCALIZATION_DIR + path.sep) && fs.existsSync(fallbackPath)) {
-            return res.sendFile(fallbackPath);
-        }
-    }
-    return next();
-});
-
-app.use("/data/cores", async (req, res, next) => {
+app.use("/data", async (req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
 
     const relPath = req.path.replace(/^\/+/, "");
@@ -100,19 +88,30 @@ app.use("/data/cores", async (req, res, next) => {
         return res.status(400).send("Bad Request");
     }
 
-    const localPath = path.resolve(CORES_DIR, relPath);
-    if (localPath.startsWith(CORES_DIR + path.sep)) {
+    const localPath = path.resolve(DATA_DIR, relPath);
+    if (localPath.startsWith(DATA_DIR + path.sep)) {
         try {
             if (fs.statSync(localPath).isFile()) {
                 return next();
             }
         } catch {
-            // File not present locally; fall back to CDN proxy below
+            // File not present locally; check regional localization fallback or CDN
         }
     }
 
-    const isReport = relPath.startsWith("reports/");
-    const cached = coreCache.get(relPath);
+    if (relPath.startsWith("localization/")) {
+        const locRel = relPath.slice("localization/".length);
+        const baseMatch = locRel.match(/^([a-z]{2,3})[-_][A-Za-z0-9]+\.json$/);
+        if (baseMatch) {
+            const fallbackPath = path.resolve(LOCALIZATION_DIR, `${baseMatch[1]}.json`);
+            if (fallbackPath.startsWith(LOCALIZATION_DIR + path.sep) && fs.existsSync(fallbackPath)) {
+                return res.sendFile(fallbackPath);
+            }
+        }
+    }
+
+    const isReport = relPath.startsWith("cores/reports/");
+    const cached = dataCache.get(relPath);
     if (cached && (!isReport || Date.now() - cached.cachedAt < 3600000)) {
         res.setHeader("Content-Type", cached.contentType);
         if (cached.lastModified) {
@@ -125,7 +124,7 @@ app.use("/data/cores", async (req, res, next) => {
         return res.status(200).send(cached.buffer);
     }
 
-    for (const base of CDN_BASES) {
+    for (const base of CDN_DATA_BASES) {
         const targetUrl = `${base}/${relPath}`;
         try {
             const upstream = await fetch(targetUrl);
@@ -133,15 +132,14 @@ app.use("/data/cores", async (req, res, next) => {
 
             const arrayBuffer = await upstream.arrayBuffer();
             const buffer = Buffer.from(arrayBuffer);
-            const defaultType = relPath.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream";
-            const contentType = upstream.headers.get("content-type") || defaultType;
+            const contentType = upstream.headers.get("content-type") || getDefaultContentType(relPath);
             const lastModified = upstream.headers.get("last-modified") || "";
 
-            if (coreCache.size >= MAX_CORE_CACHE_ENTRIES) {
-                const oldestKey = coreCache.keys().next().value;
-                if (oldestKey) coreCache.delete(oldestKey);
+            if (dataCache.size >= MAX_DATA_CACHE_ENTRIES) {
+                const oldestKey = dataCache.keys().next().value;
+                if (oldestKey) dataCache.delete(oldestKey);
             }
-            coreCache.set(relPath, {
+            dataCache.set(relPath, {
                 buffer,
                 contentType,
                 lastModified,
@@ -162,7 +160,7 @@ app.use("/data/cores", async (req, res, next) => {
         }
     }
 
-    return res.status(404).send("Core file not found");
+    return res.status(404).send("Data file not found");
 });
 
 app.get(["/", "/index.html"], (_req, res) => {
