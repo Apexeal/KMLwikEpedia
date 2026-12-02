@@ -1,3 +1,4 @@
+// Modified version of EmulatorJS (https://github.com/EmulatorJS/EmulatorJS, GPLv3) — Modified by Apexeal Studios (2026-12-01)
 import express from "express";
 import fs from "fs";
 import path from "path";

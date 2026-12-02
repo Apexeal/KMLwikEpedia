@@ -1,3 +1,21 @@
+# KYREO — Apexeal Studios
+
+> **License & Origin Notice (GPLv3 Section 5a / MPL-2.0 / GPLv2):**  
+> Based on [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPLv3) and includes the [mGBA](https://mgba.io/) core (MPL-2.0) and Gambatte core (GPLv2).  
+> **Modified by Apexeal Studios** (November 2026 – December 1, 2026):
+> - Built **KYREO** (`Play • Explore • Relive`), a local Game Boy, Game Boy Color, and Game Boy Advance workstation frontend under Apexeal Studios.
+> - Added client-side IndexedDB storage (`KyreoDB`) for ROMs, custom artwork, collections, SRAM saves, save states, settings, and full JSON backup/restore.
+> - Added local GB/GBC/GBA header parsing, ZIP extraction, privacy-preserving title/artwork lookup, and per-game EmulatorJS setting overrides.
+> - Embedded the EmulatorJS v4.2.3 runtime and mGBA core via in-memory `wiki-cache/` handlers alongside an Express static/proxy server (`server.js`).
+> - Maintained visible GPLv3 / MPL-2.0 / GPLv2 attribution and source links in the footer and About view.
+>
+> **Repositories:** [Apexeal/KMLwikEpedia](https://github.com/Apexeal/KMLwikEpedia) · [Apexeal/emulator-website](https://github.com/Apexeal/emulator-website)  
+> **Original Upstream:** [EmulatorJS/EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) · See [CHANGES.md](CHANGES.md) and [LICENSE](LICENSE).
+
+---
+
+## Upstream EmulatorJS Documentation
+
 <div align="center">
 
 <img width="300" src="docs/Logo-light.png#gh-dark-mode-only" alt="EmulatorJS Dark Mode Logo">

@@ -1,5 +1,29 @@
 # Changes
 
+## Modified Version Notice (GPLv3 Section 5a)
+
+This repository is a modified version of [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (licensed under GPLv3) and bundles the [mGBA](https://mgba.io/) core (licensed under MPL-2.0).
+
+### Apexeal Studios Modifications
+
+- **2026-12-01 (KYREO Workstation & Wikepedia Cloak)**:
+  - Redesigned the frontend into **KYREO** (`Play • Explore • Relive`) under **Apexeal Studios** (`Beyond Beginnings`), preserving the embedded EmulatorJS v4.2.3 runtime and mGBA/Gambatte cores.
+  - Restored the *How the Game Boy works* (`Wikepedia`) cloak landing page with interactive Memory Map and PPU Mode explorers and seamless plain-text `emulator`/`emulators` triggers to enter Kyreo (plus an Article button inside Kyreo to return).
+  - Added modular client storage (`KyreoDB`), multi-ROM header parser (`.gb`, `.gbc`, `.gba`, `.zip`), privacy-safe metadata/box-art lookup, custom collections, save/state management, full backup export/restore, 10-section Settings, and onboarding wizard.
+- **2026-12-01**:
+  - Added visible GPLv3 (EmulatorJS) and MPL-2.0 (mGBA) license notices, repository source links, and upstream origin links in both the landing page footer and the player footer (`index.html`).
+  - Clarified header branding to distinguish **Apexeal Studios** from upstream **EmulatorJS** while keeping EmulatorJS attribution intact, and updated the landing page subtitle to avoid imitating Wikipedia's slogan.
+  - Removed unused third-party `gbajs` files (`js/gba.js`, `console.html`, `debugger.html`, `resources/xhr.js`) whose original BSD-2-Clause license notice was absent.
+  - Added dated GPLv3 Section 5(a) modification notices across `README.md`, `CHANGES.md`, `index.html`, and `server.js`.
+- **2026-11 to 2026-12-01**:
+  - Added the *How the Game Boy Advance works* (`Wikepedia`) hardware article wrapper with interactive Memory Map and PPU Mode explorers.
+  - Added a searchable built-in games library (`games.json`), custom ROM/BIOS upload tabs, and an Apexeal Studios workspace splash screen and footer.
+  - Added an Express server (`server.js`) and embedded in-memory `wiki-cache/` asset delivery for offline/static GitHub Pages hosting.
+
+---
+
+# Upstream EmulatorJS Changelog
+
 # 4.3.0-pre
 
 **This is a PRE RELEASE. It is not marked as stable for a reason. Running this in a prod environment where stability is needed is not advised.** Many, many things have changed. Cores are not inter-changable between versions
