@@ -78,25 +78,11 @@
             map["version.json"] = { bytes: verBytes, mime: "application/json; charset=utf-8" };
 
             global.__WIKI_CACHE_MAP = map;
-            const blobs = {
+            global.__WIKI_CACHE_BLOBS = {
                 "loader.js": URL.createObjectURL(new Blob([map["loader.js"].bytes], { type: "application/javascript" })),
                 "emulator.min.js": URL.createObjectURL(new Blob([map["emulator.min.js"].bytes], { type: "application/javascript" })),
-                "emulator.min.css": URL.createObjectURL(new Blob([map["emulator.min.css"].bytes], { type: "text/css" })),
-                "localization/en-US.json": URL.createObjectURL(new Blob([map["localization/en-US.json"].bytes], { type: "application/json" }))
+                "emulator.min.css": URL.createObjectURL(new Blob([map["emulator.min.css"].bytes], { type: "text/css" }))
             };
-            if (map["compression/extract7z.js"]) {
-                blobs["compression/extract7z.js"] = URL.createObjectURL(new Blob([map["compression/extract7z.js"].bytes], { type: "application/javascript" }));
-            }
-            if (map["compression/extractzip.js"]) {
-                blobs["compression/extractzip.js"] = URL.createObjectURL(new Blob([map["compression/extractzip.js"].bytes], { type: "application/javascript" }));
-            }
-            if (map["cores/reports/mgba.json"]) {
-                blobs["cores/reports/mgba.json"] = URL.createObjectURL(new Blob([map["cores/reports/mgba.json"].bytes], { type: "application/json" }));
-            }
-            if (map["cores/mgba-legacy-wasm.data"]) {
-                blobs["cores/mgba-legacy-wasm.data"] = URL.createObjectURL(new Blob([map["cores/mgba-legacy-wasm.data"].bytes], { type: "application/octet-stream" }));
-            }
-            global.__WIKI_CACHE_BLOBS = blobs;
         })();
         return wikiCacheReadyPromise;
     }
@@ -121,7 +107,7 @@
         if (!abs.startsWith(prefix)) return null;
         const relPath = abs.slice(prefix.length).split("?")[0].split("#")[0];
         if (map[relPath]) return map[relPath];
-        if (relPath.startsWith("localization/") && (global.location.hostname.endsWith("github.io") || global.location.protocol === "file:")) {
+        if (relPath.startsWith("localization/")) {
             return map["localization/en-US.json"] || null;
         }
         return null;
@@ -147,17 +133,21 @@
                 }
                 return nativeFetch(resource, init);
             };
-            try {
-                const desc = Object.getOwnPropertyDescriptor(global, "fetch");
-                if (!desc || desc.configurable || desc.writable) {
-                    Object.defineProperty(global, "fetch", {
-                        value: wrappedFetch,
-                        writable: true,
-                        configurable: true
-                    });
+            const targets = [global, Object.getPrototypeOf(global)].filter(Boolean);
+            for (const target of targets) {
+                try {
+                    const desc = Object.getOwnPropertyDescriptor(target, "fetch");
+                    if (!desc || desc.configurable || desc.writable) {
+                        Object.defineProperty(target, "fetch", {
+                            value: wrappedFetch,
+                            writable: true,
+                            configurable: true
+                        });
+                        break;
+                    }
+                } catch {
+                    // Try next target or keep native fetch
                 }
-            } catch {
-                // Keep native fetch when locked by host environment
             }
         }
 
@@ -224,24 +214,9 @@
         const blobs = global.__WIKI_CACHE_BLOBS || {};
         const paths = {
             "emulator.min.js": blobs["emulator.min.js"],
-            "emulator.min.css": blobs["emulator.min.css"],
-            "en-US": blobs["localization/en-US.json"]
+            "emulator.min.css": blobs["emulator.min.css"]
         };
-        if (blobs["compression/extract7z.js"]) {
-            paths["extract7z.js"] = blobs["compression/extract7z.js"];
-        }
-        if (blobs["compression/extractzip.js"]) {
-            paths["extractzip.js"] = blobs["compression/extractzip.js"];
-        }
-        if (coreSystem === "gba") {
-            if (blobs["cores/reports/mgba.json"]) {
-                paths["mgba.json"] = blobs["cores/reports/mgba.json"];
-            }
-            if (blobs["cores/mgba-legacy-wasm.data"]) {
-                paths["mgba-wasm.data"] = blobs["cores/mgba-legacy-wasm.data"];
-                paths["mgba-legacy-wasm.data"] = blobs["cores/mgba-legacy-wasm.data"];
-            }
-        } else if (npmOrigin) {
+        if (coreSystem !== "gba" && npmOrigin) {
             const binaries = CORE_BINARY_MAP[coreSystem] || [coreSystem];
             binaries.forEach((bin) => {
                 const pkgBase = `${npmOrigin}/core-${bin}@4.2.3`;
@@ -374,7 +349,7 @@
     }
 
     async function launchGame(game, settings, callbacks) {
-        const displayEl = document.getElementById("display") || document.getElementById("kyreoPlayDisplay");
+        const displayEl = document.getElementById("display");
         if (!displayEl) return;
 
         const romBuffer = await global.KyreoDB.getRomBytes(game.id);
@@ -418,6 +393,8 @@
         global.EJS_core = core;
         global.EJS_biosUrl = "";
         global.EJS_pathtodata = getVirtualPrefix();
+        global.EJS_language = "en-US";
+        global.EJS_disableAutoLang = false;
         global.EJS_startOnLoaded = true;
         global.EJS_DEBUG_XX = !!settings.emulation.debugMode;
         global.EJS_threads = core === "gba" ? false : !!threadsGb;
@@ -507,6 +484,8 @@
     }
 
     async function exitGameplay(preserveDetailsRoute) {
+        const exitKey = (global.KyreoCloak && global.KyreoCloak.EXIT_RETURN_KEY) || "kyreo_exit_return_route";
+        let returnRoute = "library";
         if (activeSession) {
             if (activeSession.syncTimer) {
                 clearInterval(activeSession.syncTimer);
@@ -525,13 +504,12 @@
             try {
                 if (activeSession.romObjectUrl) URL.revokeObjectURL(activeSession.romObjectUrl);
             } catch {}
-            const returnHash = preserveDetailsRoute ? `#details:${activeSession.game.id}` : "#library";
+            returnRoute = preserveDetailsRoute ? `details:${activeSession.game.id}` : "library";
             activeSession = null;
-            global.location.hash = returnHash;
-            global.location.reload();
-            return;
         }
-        global.location.hash = "#library";
+        try {
+            global.sessionStorage?.setItem(exitKey, returnRoute);
+        } catch {}
         global.location.reload();
     }
 

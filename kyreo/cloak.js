@@ -62,24 +62,29 @@
     ];
 
     const KYREO_ROUTES = new Set(["home", "library", "import", "collections", "favorites", "recent", "settings", "about"]);
+    const EXIT_RETURN_KEY = "kyreo_exit_return_route";
 
     function isKyreoHash() {
         const h = (global.location.hash || "").replace(/^#/, "");
         return KYREO_ROUTES.has(h) || h.startsWith("details:") || h.startsWith("collection:");
     }
 
+    function clearKyreoHashFromUrl() {
+        if (!isKyreoHash()) return;
+        if (global.history && typeof global.history.replaceState === "function") {
+            global.history.replaceState(null, "", global.location.pathname + global.location.search);
+        } else {
+            global.location.hash = "";
+        }
+    }
+
     function enterKyreo(targetRoute) {
-        if (document.body.classList.contains("mode-kyreo")) return;
         document.body.classList.remove("mode-cloak");
         document.body.classList.add("mode-kyreo");
         document.title = "KYREO — Apexeal Studios | Play • Explore • Relive";
-        if (targetRoute) {
-            global.location.hash = "#" + targetRoute;
-        } else if (!isKyreoHash()) {
-            global.location.hash = "#home";
-        }
+        clearKyreoHashFromUrl();
         if (global.KyreoApp && typeof global.KyreoApp.onEnterFromCloak === "function") {
-            global.KyreoApp.onEnterFromCloak();
+            global.KyreoApp.onEnterFromCloak(targetRoute || "home");
         }
     }
 
@@ -87,10 +92,9 @@
         document.body.classList.remove("mode-kyreo");
         document.body.classList.add("mode-cloak");
         document.title = "How the Game Boy works — Wikepedia";
-        if (global.history && typeof global.history.replaceState === "function") {
-            global.history.replaceState(null, "", global.location.pathname + global.location.search);
-        } else {
-            global.location.hash = "";
+        clearKyreoHashFromUrl();
+        if (typeof global.scrollTo === "function") {
+            global.scrollTo(0, 0);
         }
     }
 
@@ -216,17 +220,32 @@
         }
     }
 
+    function consumeExitReturnRoute() {
+        try {
+            const route = global.sessionStorage ? global.sessionStorage.getItem(EXIT_RETURN_KEY) : "";
+            if (route) {
+                global.sessionStorage.removeItem(EXIT_RETURN_KEY);
+                return route;
+            }
+        } catch {
+            // Ignore restricted sessionStorage
+        }
+        return "";
+    }
+
     function initCloak() {
         bindCloakWords();
         initExplorers();
-        if (isKyreoHash()) {
-            enterKyreo();
+        const resumeRoute = consumeExitReturnRoute();
+        if (resumeRoute) {
+            enterKyreo(resumeRoute);
         } else {
-            document.title = "How the Game Boy works — Wikepedia";
+            returnToCloak();
         }
     }
 
     global.KyreoCloak = {
+        EXIT_RETURN_KEY,
         initCloak,
         isKyreoHash,
         enterKyreo,

@@ -149,17 +149,28 @@
         widget.classList.toggle("is-warning", !!st.isNearLimit);
     }
 
+    function applyRouteToken(route) {
+        const clean = String(route || "").replace(/^#/, "");
+        if (clean.startsWith("details:")) {
+            state.view = "details";
+            state.activeGameId = clean.slice("details:".length);
+        } else if (clean.startsWith("collection:")) {
+            state.view = "collection";
+            state.activeCollectionId = clean.slice("collection:".length);
+        } else if (["home", "library", "import", "collections", "favorites", "recent", "settings", "about"].includes(clean)) {
+            state.view = clean;
+        } else {
+            state.view = "home";
+        }
+    }
+
     function navigate(view, extra) {
         state.view = view;
         state.notice = null;
         if (view === "details" && extra) {
             state.activeGameId = extra;
-            global.location.hash = `#details:${extra}`;
         } else if (view === "collection" && extra) {
             state.activeCollectionId = extra;
-            global.location.hash = `#collection:${extra}`;
-        } else {
-            global.location.hash = `#${view}`;
         }
         document.getElementById("kyreoSidebar")?.classList.remove("is-open");
         syncNavHighlight();
@@ -634,7 +645,6 @@
         }
 
         state.importBusy = false;
-        updateSidebarBadges();
         renderView();
     }
 
@@ -699,11 +709,15 @@
                     canvas.width = Math.max(1, Math.round(img.width * scale));
                     canvas.height = Math.max(1, Math.round(img.height * scale));
                     const ctx = canvas.getContext("2d");
+                    if (!ctx) {
+                        reject(new Error("Canvas context unavailable."));
+                        return;
+                    }
                     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                     resolve(canvas.toDataURL("image/webp", 0.88));
                 };
                 img.onerror = () => reject(new Error("Invalid image file."));
-                img.src = reader.result;
+                img.src = typeof reader.result === "string" ? reader.result : "";
             };
             reader.onerror = () => reject(new Error("Could not read image."));
             reader.readAsDataURL(file);
@@ -716,7 +730,6 @@
         clearBtn.disabled = state.importQueue.length === 0 || state.importBusy;
         clearBtn.onclick = () => {
             state.importQueue = [];
-            updateSidebarBadges();
             renderView();
         };
 
@@ -784,7 +797,6 @@
                     rm.type = "button";
                     rm.onclick = () => {
                         state.importQueue = state.importQueue.filter((q) => q.tempId !== item.tempId);
-                        updateSidebarBadges();
                         renderView();
                     };
                     errRow.appendChild(left);
@@ -862,8 +874,12 @@
                 artInput.accept = "image/*";
                 artInput.onchange = async () => {
                     if (artInput.files && artInput.files[0]) {
-                        item.artworkDataUrl = await readImageFileAsResizedDataUrl(artInput.files[0]);
-                        renderView();
+                        try {
+                            item.artworkDataUrl = await readImageFileAsResizedDataUrl(artInput.files[0]);
+                            renderView();
+                        } catch (err) {
+                            setNotice("error", err && err.message ? err.message : "Could not load cover image.");
+                        }
                     }
                 };
                 const artBtn = el("button", "kyreo-btn kyreo-btn-sm", "Custom Cover");
@@ -874,7 +890,6 @@
                 rmBtn.type = "button";
                 rmBtn.onclick = () => {
                     state.importQueue = state.importQueue.filter((q) => q.tempId !== item.tempId);
-                    updateSidebarBadges();
                     renderView();
                 };
 
@@ -929,7 +944,11 @@
         fileIn.accept = "image/*";
         fileIn.onchange = async () => {
             if (fileIn.files && fileIn.files[0]) {
-                artVal = await readImageFileAsResizedDataUrl(fileIn.files[0]);
+                try {
+                    artVal = await readImageFileAsResizedDataUrl(fileIn.files[0]);
+                } catch (err) {
+                    setNotice("error", err && err.message ? err.message : "Could not load collection image.");
+                }
             }
         };
         aWrap.appendChild(fileIn);
@@ -1133,10 +1152,14 @@
         artIn.accept = "image/*";
         artIn.onchange = async () => {
             if (artIn.files && artIn.files[0]) {
-                const url = await readImageFileAsResizedDataUrl(artIn.files[0]);
-                await global.KyreoDB.saveArtwork(game.id, url);
-                await refreshData();
-                renderView();
+                try {
+                    const url = await readImageFileAsResizedDataUrl(artIn.files[0]);
+                    await global.KyreoDB.saveArtwork(game.id, url);
+                    await refreshData();
+                    renderView();
+                } catch (err) {
+                    setNotice("error", err && err.message ? err.message : "Could not load artwork image.");
+                }
             }
         };
         const uploadArtBtn = el("button", "kyreo-btn kyreo-btn-sm", "Upload Custom Artwork");
@@ -1314,10 +1337,14 @@
         impSavIn.accept = ".sav,.srm";
         impSavIn.onchange = async () => {
             if (impSavIn.files && impSavIn.files[0]) {
-                const buf = await impSavIn.files[0].arrayBuffer();
-                await global.KyreoDB.putSaveData(game.id, buf);
-                await refreshData();
-                setNotice("success", "Imported .sav battery file into KyreoDB.");
+                try {
+                    const buf = await impSavIn.files[0].arrayBuffer();
+                    await global.KyreoDB.putSaveData(game.id, buf);
+                    await refreshData();
+                    setNotice("success", "Imported .sav battery file into KyreoDB.");
+                } catch (err) {
+                    setNotice("error", err && err.message ? err.message : "Failed to import .sav file.");
+                }
             }
         };
         const impSavBtn = el("button", "kyreo-btn kyreo-btn-sm", "Import .sav");
@@ -2033,24 +2060,13 @@
         }
     }
 
-    function parseHashRoute() {
-        const h = (global.location.hash || "").replace(/^#/, "");
-        if (h.startsWith("details:")) {
-            state.view = "details";
-            state.activeGameId = h.slice("details:".length);
-        } else if (h.startsWith("collection:")) {
-            state.view = "collection";
-            state.activeCollectionId = h.slice("collection:".length);
-        } else if (["home", "library", "import", "collections", "favorites", "recent", "settings", "about"].includes(h)) {
-            state.view = h;
-        } else {
-            state.view = "home";
+    async function onEnterFromCloak(targetRoute) {
+        try {
+            await refreshData();
+        } catch {
+            state.settings = state.settings || global.KyreoDB.mergeSettings(null);
         }
-    }
-
-    async function onEnterFromCloak() {
-        await refreshData();
-        parseHashRoute();
+        applyRouteToken(targetRoute || state.view || "home");
         state.sortBy = state.settings.general.defaultSort || "title-asc";
         syncNavHighlight();
         renderView();
@@ -2058,8 +2074,11 @@
     }
 
     async function init() {
-        await refreshData();
-        parseHashRoute();
+        try {
+            await refreshData();
+        } catch {
+            state.settings = global.KyreoDB.mergeSettings(null);
+        }
         state.sortBy = state.settings.general.defaultSort || "title-asc";
         syncNavHighlight();
         renderView();
@@ -2106,20 +2125,6 @@
                 e.preventDefault();
                 navigate("import");
                 handleRomFilesSelected(e.dataTransfer.files);
-            }
-        });
-
-        global.addEventListener("hashchange", () => {
-            if (global.KyreoCloak?.isKyreoHash()) {
-                if (document.body.classList.contains("mode-cloak")) {
-                    global.KyreoCloak.enterKyreo();
-                } else {
-                    parseHashRoute();
-                    syncNavHighlight();
-                    renderView();
-                }
-            } else if (document.body.classList.contains("mode-kyreo") && !document.getElementById("kyreoGameplayOverlay")?.classList.contains("is-active")) {
-                global.KyreoCloak?.returnToCloak();
             }
         });
     }
