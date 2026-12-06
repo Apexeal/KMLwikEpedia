@@ -1360,10 +1360,32 @@
             renderView();
         };
 
+        const impStIn = el("input", "sr-only");
+        impStIn.type = "file";
+        impStIn.accept = ".state";
+        impStIn.onchange = async () => {
+            if (impStIn.files && impStIn.files[0]) {
+                try {
+                    const buf = await impStIn.files[0].arrayBuffer();
+                    const slot = String((state.settings.saves && state.settings.saves.saveStateSlot) || "1");
+                    await global.KyreoDB.putStateData(game.id, slot, buf, "");
+                    await refreshData();
+                    setNotice("success", `Imported save state into Slot ${slot}.`);
+                } catch (err) {
+                    setNotice("error", err && err.message ? err.message : "Failed to import .state file.");
+                }
+            }
+        };
+        const impStBtn = el("button", "kyreo-btn kyreo-btn-sm", "Import .state");
+        impStBtn.type = "button";
+        impStBtn.onclick = () => impStIn.click();
+
         savActions.appendChild(expSav);
         savActions.appendChild(impSavBtn);
         savActions.appendChild(impSavIn);
         savActions.appendChild(delSavBtn);
+        savActions.appendChild(impStBtn);
+        savActions.appendChild(impStIn);
         saveBox.appendChild(savActions);
 
         if (states.length > 0) {
@@ -1371,6 +1393,10 @@
                 const row = el("div", "kyreo-setting-row");
                 row.appendChild(el("span", "", `Save State Slot ${st.slot} · ${formatBytes(st.bytes?.byteLength || 0)} · ${formatLastPlayed(st.updatedAt)}`));
                 const rowBtns = el("div", "kyreo-panel-actions");
+                const loadPlayBtn = el("button", "kyreo-btn kyreo-btn-primary kyreo-btn-sm", "Load");
+                loadPlayBtn.type = "button";
+                loadPlayBtn.disabled = !st.bytes;
+                loadPlayBtn.onclick = () => startGameplay(game, { initialStateBytes: st.bytes });
                 const dlBtn = el("button", "kyreo-btn kyreo-btn-sm", "Export");
                 dlBtn.type = "button";
                 dlBtn.onclick = () => downloadArrayBuffer(st.bytes, `${game.title.replace(/[^\w.-]+/g, "_")}_slot${st.slot}.state`);
@@ -1378,8 +1404,10 @@
                 rmSt.type = "button";
                 rmSt.onclick = async () => {
                     await global.KyreoDB.deleteStateData(st.id);
+                    await refreshData();
                     renderView();
                 };
+                rowBtns.appendChild(loadPlayBtn);
                 rowBtns.appendChild(dlBtn);
                 rowBtns.appendChild(rmSt);
                 row.appendChild(rowBtns);
@@ -1999,14 +2027,16 @@
         await global.KyreoDB.setMetaFlag("onboardingCompleted", true);
     }
 
-    async function startGameplay(game) {
+    async function startGameplay(game, options) {
         const shell = document.getElementById("kyreoShell");
         const overlay = document.getElementById("kyreoGameplayOverlay");
         if (!shell || !overlay) return;
 
         shell.classList.add("is-hidden");
         overlay.classList.add("is-active");
-        await global.KyreoEmulatorBridge.launchGame(game, state.settings, {});
+        await global.KyreoEmulatorBridge.launchGame(game, state.settings, {
+            initialStateBytes: options && options.initialStateBytes ? options.initialStateBytes : null
+        });
     }
 
     function renderView() {

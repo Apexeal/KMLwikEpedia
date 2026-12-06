@@ -291,6 +291,174 @@
         }
     }
 
+    function getActiveSaveStateSlot(emu, settings) {
+        if (emu && typeof emu.getSettingValue === "function") {
+            const live = emu.getSettingValue("save-state-slot");
+            if (live !== null && live !== undefined && String(live).trim() !== "") {
+                return String(live).trim();
+            }
+        }
+        return String((settings && settings.saves && settings.saves.saveStateSlot) || "1");
+    }
+
+    function getActiveSaveStateLocation(emu, settings) {
+        if (emu && typeof emu.getSettingValue === "function") {
+            const live = emu.getSettingValue("save-state-location");
+            if (live === "download" || live === "browser") {
+                return live;
+            }
+        }
+        return (settings && settings.saves && settings.saves.saveStateLocation) || "browser";
+    }
+
+    function arrayBufferToPngDataUrl(bytesOrBlob) {
+        return new Promise((resolve) => {
+            try {
+                const blob = bytesOrBlob instanceof Blob
+                    ? bytesOrBlob
+                    : new Blob([bytesOrBlob], { type: "image/png" });
+                const reader = new FileReader();
+                reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+                reader.onerror = () => resolve("");
+                reader.readAsDataURL(blob);
+            } catch {
+                resolve("");
+            }
+        });
+    }
+
+    async function captureStateScreenshot(emu, info) {
+        const rawShot = info && (info.screenshot || info.blob);
+        if (rawShot instanceof Uint8Array || rawShot instanceof ArrayBuffer || rawShot instanceof Blob) {
+            const dataUrl = await arrayBufferToPngDataUrl(rawShot);
+            if (dataUrl) return dataUrl;
+        }
+        try {
+            if (emu && emu.canvas && typeof emu.canvas.toDataURL === "function") {
+                return emu.canvas.toDataURL("image/png");
+            }
+        } catch {
+            // Canvas may be tainted or unavailable
+        }
+        return "";
+    }
+
+    function showEmuMessage(emu, msg) {
+        if (emu && typeof emu.displayMessage === "function") {
+            try { emu.displayMessage(msg); } catch {}
+        }
+    }
+
+    function downloadStateFile(emu, buf, gameTitle, slot) {
+        const safeBase = (emu && typeof emu.getBaseFileName === "function" && emu.getBaseFileName())
+            || String(gameTitle || "game").replace(/[^\w.-]+/g, "_");
+        const blob = new Blob([buf], { type: "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${safeBase}_slot${slot}.state`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function selectLocalStateFile(emu) {
+        if (emu && typeof emu.selectFile === "function") {
+            return emu.selectFile();
+        }
+        return new Promise((resolve) => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = ".state,*/*";
+            input.onchange = () => resolve(input.files && input.files[0] ? input.files[0] : null);
+            input.click();
+        });
+    }
+
+    async function persistStateRecord(gameId, slot, buf, shot, emu) {
+        await global.KyreoDB.putStateData(gameId, String(slot), buf, shot || "");
+        try {
+            if (emu && emu.storage && emu.storage.states && typeof emu.storage.states.put === "function" && typeof emu.getBaseFileName === "function") {
+                await emu.storage.states.put(`${emu.getBaseFileName()}.state`, new Uint8Array(buf));
+            }
+        } catch {
+            // Keep KyreoDB as primary store
+        }
+        try {
+            if (emu && emu.gameManager && emu.gameManager.FS) {
+                emu.gameManager.FS.writeFile(`/${slot}-quick.state`, new Uint8Array(buf));
+            }
+        } catch {
+            // Ignore FS write error if core is not ready
+        }
+    }
+
+    async function restoreStatesIntoQuickFs(gameId, emu) {
+        if (!emu || !emu.gameManager || !emu.gameManager.FS) return;
+        try {
+            const states = await global.KyreoDB.getGameStates(gameId);
+            states.forEach((st) => {
+                if (st && st.bytes && st.bytes.byteLength > 0) {
+                    try {
+                        emu.gameManager.FS.writeFile(`/${st.slot}-quick.state`, new Uint8Array(st.bytes));
+                    } catch {}
+                }
+            });
+        } catch {}
+    }
+
+    function wrapQuickStateHandlers(gameId, emu) {
+        const gm = emu && emu.gameManager;
+        if (!gm || gm.__kyreoQuickStateWrapped) return;
+        gm.__kyreoQuickStateWrapped = true;
+
+        const origQuickSave = typeof gm.quickSave === "function" ? gm.quickSave.bind(gm) : null;
+        if (origQuickSave) {
+            gm.quickSave = function (slot) {
+                const slotKey = String(slot || getActiveSaveStateSlot(emu, activeSession && activeSession.settings) || "1");
+                const ok = origQuickSave(slotKey);
+                if (ok && gm.FS) {
+                    try {
+                        const raw = gm.FS.readFile(`/${slotKey}-quick.state`);
+                        if (raw && raw.byteLength > 0) {
+                            const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+                            captureStateScreenshot(emu, null).then((shot) => {
+                                persistStateRecord(gameId, slotKey, buf, shot, emu);
+                            }).catch(() => {});
+                        }
+                    } catch {}
+                }
+                return ok;
+            };
+        }
+
+        const origQuickLoad = typeof gm.quickLoad === "function" ? gm.quickLoad.bind(gm) : null;
+        if (origQuickLoad) {
+            gm.quickLoad = function (slot) {
+                const slotKey = String(slot || getActiveSaveStateSlot(emu, activeSession && activeSession.settings) || "1");
+                const fsPath = `/${slotKey}-quick.state`;
+                const hasInFs = (() => {
+                    try {
+                        return !!(gm.FS && gm.FS.analyzePath(fsPath).exists);
+                    } catch {
+                        return false;
+                    }
+                })();
+                if (hasInFs) {
+                    return origQuickLoad(slotKey);
+                }
+                global.KyreoDB.getGameStates(gameId).then((states) => {
+                    const match = states.find((s) => String(s.slot) === slotKey && s.bytes && s.bytes.byteLength > 0);
+                    if (match && gm.FS) {
+                        gm.FS.writeFile(fsPath, new Uint8Array(match.bytes));
+                        origQuickLoad(slotKey);
+                    } else {
+                        showEmuMessage(emu, `No saved state in Slot ${slotKey}`);
+                    }
+                }).catch(() => {});
+            };
+        }
+    }
+
     async function saveQuickStateToDb(slot) {
         if (!activeSession) return null;
         const emu = global.EJS_emulator;
@@ -298,13 +466,8 @@
         const stateBytes = emu.gameManager.getState();
         if (!stateBytes || stateBytes.byteLength === 0) return null;
         const buf = stateBytes.buffer.slice(stateBytes.byteOffset, stateBytes.byteOffset + stateBytes.byteLength);
-        let shot = "";
-        try {
-            if (emu.canvas && typeof emu.canvas.toDataURL === "function") {
-                shot = emu.canvas.toDataURL("image/png");
-            }
-        } catch {}
-        await global.KyreoDB.putStateData(activeSession.game.id, String(slot), buf, shot);
+        const shot = await captureStateScreenshot(emu, null);
+        await persistStateRecord(activeSession.game.id, String(slot), buf, shot, emu);
         return true;
     }
 
@@ -380,12 +543,15 @@
 
         activeSession = {
             game,
+            settings,
             romObjectUrl,
+            initialStateBytes: callbacks && callbacks.initialStateBytes ? callbacks.initialStateBytes : null,
             startedAt: Date.now(),
             syncTimer: null,
             callbacks: callbacks || {}
         };
 
+        delete global.EJS_loadStateURL;
         global.EJS_player = "#game";
         global.EJS_gameName = game.title;
         global.EJS_gameID = numericGameId(game.id);
@@ -426,7 +592,24 @@
         };
 
         global.EJS_onGameStart = async () => {
+            const emu = global.EJS_emulator;
             await restoreSramFromDb(game.id);
+            await restoreStatesIntoQuickFs(game.id, emu);
+            wrapQuickStateHandlers(game.id, emu);
+
+            if (activeSession && activeSession.initialStateBytes && emu && emu.gameManager && typeof emu.gameManager.loadState === "function") {
+                const initialBytes = activeSession.initialStateBytes;
+                activeSession.initialStateBytes = null;
+                setTimeout(() => {
+                    try {
+                        emu.gameManager.loadState(new Uint8Array(initialBytes));
+                        showEmuMessage(emu, "Save state loaded");
+                    } catch {
+                        showEmuMessage(emu, "Failed to load saved state");
+                    }
+                }, 80);
+            }
+
             const intervalMs = Math.max(5, Number(settings.saves.autoSyncIntervalSec || 30)) * 1000;
             if (activeSession && !activeSession.syncTimer) {
                 activeSession.syncTimer = setInterval(() => {
@@ -443,21 +626,81 @@
         };
 
         global.EJS_onSaveState = async (info) => {
-            if (!activeSession || !info || !info.state) return;
+            const emu = global.EJS_emulator;
+            if (!activeSession) return;
             try {
-                const raw = info.state;
-                const buf = raw.buffer ? raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) : raw;
-                let shot = "";
-                if (info.screenshot instanceof Uint8Array) {
-                    shot = URL.createObjectURL(new Blob([info.screenshot], { type: "image/png" }));
+                let raw = info && info.state;
+                if (!raw && emu && emu.gameManager && typeof emu.gameManager.getState === "function") {
+                    raw = emu.gameManager.getState();
                 }
-                await global.KyreoDB.putStateData(
-                    activeSession.game.id,
-                    String(settings.saves.saveStateSlot || "1"),
-                    buf,
-                    shot
-                );
-            } catch {}
+                if (!raw) {
+                    showEmuMessage(emu, "Failed to capture save state");
+                    return;
+                }
+                const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+                const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                const slot = getActiveSaveStateSlot(emu, settings);
+                const locationMode = getActiveSaveStateLocation(emu, settings);
+
+                if (locationMode === "download") {
+                    downloadStateFile(emu, buf, activeSession.game.title, slot);
+                    showEmuMessage(emu, `State downloaded (Slot ${slot})`);
+                    return;
+                }
+
+                const shot = await captureStateScreenshot(emu, info);
+                await persistStateRecord(activeSession.game.id, slot, buf, shot, emu);
+                const label = (emu && typeof emu.localization === "function" && emu.localization("SAVE SAVED TO BROWSER")) || "Save state stored";
+                showEmuMessage(emu, `${label} (Slot ${slot})`);
+            } catch {
+                showEmuMessage(emu, "Failed to save state");
+            }
+        };
+
+        global.EJS_onLoadState = async () => {
+            const emu = global.EJS_emulator;
+            if (!activeSession || !emu || !emu.gameManager || typeof emu.gameManager.loadState !== "function") return;
+            try {
+                const slot = getActiveSaveStateSlot(emu, settings);
+                const locationMode = getActiveSaveStateLocation(emu, settings);
+
+                if (locationMode === "download") {
+                    const file = await selectLocalStateFile(emu);
+                    if (!file) return;
+                    const buf = await file.arrayBuffer();
+                    if (!buf || buf.byteLength === 0) {
+                        showEmuMessage(emu, "Selected state file is empty");
+                        return;
+                    }
+                    emu.gameManager.loadState(new Uint8Array(buf));
+                    showEmuMessage(emu, "Save state loaded from file");
+                    return;
+                }
+
+                const states = await global.KyreoDB.getGameStates(activeSession.game.id);
+                let match = states.find((s) => String(s.slot) === slot);
+                let stateBytes = match && match.bytes ? match.bytes : null;
+
+                if (!stateBytes && emu.storage && emu.storage.states && typeof emu.storage.states.get === "function" && typeof emu.getBaseFileName === "function") {
+                    try {
+                        const legacyState = await emu.storage.states.get(`${emu.getBaseFileName()}.state`);
+                        if (legacyState && legacyState.byteLength > 0) {
+                            stateBytes = legacyState;
+                        }
+                    } catch {}
+                }
+
+                if (!stateBytes || stateBytes.byteLength === 0) {
+                    showEmuMessage(emu, `No save state found in Slot ${slot}`);
+                    return;
+                }
+
+                emu.gameManager.loadState(new Uint8Array(stateBytes));
+                const label = (emu && typeof emu.localization === "function" && emu.localization("SAVE LOADED FROM BROWSER")) || "Save state loaded";
+                showEmuMessage(emu, `${label} (Slot ${slot})`);
+            } catch {
+                showEmuMessage(emu, "Failed to load save state");
+            }
         };
 
         try {
